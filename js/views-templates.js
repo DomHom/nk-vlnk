@@ -14,6 +14,8 @@ const mimeOfExt = e => e === 'docx' ? DOCX_MIME : XLSX_MIME;
 
 /** Стандартні шаблони (файли в templates/ на сервері порталу). */
 const TPL_STD = [
+  { code: 'tabel', group: 'Табель робочого часу', title: 'Табель обліку робочого часу (форма ОРУ)', ext: 'xlsx', gen: '#/tabel',
+    fields: 'Заповнюється з розділу «Табель» (кнопка Excel): BD5 — місяць, BH5/BJ5 — період; працівники з рядка 36, по 2 рядки на людину (коди, години), до 30 осіб; дні 1–31 — стовпці F…AJ. Пересувний характер робіт (ПС): 1, 15, 16 і останнє число — 8 год, інші дні ПС — 11 год; решта днів у такого працівника не табелюється (крім відпусток, лікарняних та інших неявок). У власному шаблоні зберігайте ці комірки.' },
   { code: 'cust_report', group: 'Табеля для замовника', title: 'Звіт про виконання завдання з пересувним характером робіт', ext: 'xlsx',
     fields: 'year, orderNo, orderDate, from, to, customer, objectShort, objectName, payTotal; список w: n, tabNo, pib, posada, rank, from, to, days, pay, bonus' },
   { code: 'cust_tabel', group: 'Табеля для замовника', title: 'Табель перебування працівників', ext: 'xlsx',
@@ -446,6 +448,7 @@ ROUTES.templates = () => {
         <div class="small ${own ? 'ok' : 'mute'}">${own ? `Власний шаблон: ${esc(own.fileName || '')} · ${esc(fmtDT(own.updatedAt))}` : 'Стандартний шаблон'}</div>
         <details class="small mute"><summary>Поля</summary>${esc(s.fields)}</details>
         <div class="row gap wrap">
+          ${s.gen ? `<a class="btn small primary" href="${s.gen}">📄 Сформувати</a>` : ''}
           <button type="button" class="btn small ghost" data-act="tpldl" data-code="${s.code}">⬇ Завантажити</button>
           <label class="btn small primary upl">⬆ Замінити<input type="file" accept=".${s.ext}" data-tplup="${s.code}"></label>
           ${own ? `<button type="button" class="btn small ghost" data-act="tplreset" data-code="${s.code}">↺ Повернути стандартний</button>` : ''}

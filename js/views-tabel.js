@@ -70,6 +70,18 @@ function tabAuto(p, d, md) {
   if (we) return { c: 'ВВ', h: 'х', src: 'auto', why: 'вихідний' };
   return { c: '', h: norm, src: 'auto', why: 'робочий день' };
 }
+/** Години «ПС»: 1, 15, 16 і останнє число місяця — 8, решта днів — 11. */
+const tabPsHours = d => [1, 15, 16, +monthEnd(d.slice(0, 7)).slice(8)].includes(+d.slice(8)) ? 8 : 11;
+/** Працівник з «ПС» у місяці: дні «ПС» — за годинами tabPsHours, інші дні (явка, вихідні) не табелюються.
+    Відпустки, лікарняні та інші неявки, ручні виправлення й затверджені дні не змінюються. */
+function tabPsRule(row) {
+  if (!Object.values(row).some(x => x && x.c === 'ПС')) return;
+  Object.entries(row).forEach(([d, x]) => {
+    if (!x || x.man || x.src === 'closed') return;
+    if (x.c === 'ПС') row[d] = { ...x, h: tabPsHours(d) };
+    else if (x.c === '' || x.c === 'ВВ') row[d] = { c: '', h: '', src: 'auto', why: 'не табелюється — у місяці пересувний характер робіт (ПС)' };
+  });
+}
 /** Сітка місяця: {pid: {date: {c, h, src, why, warn, man}}} (затверджені половини — із затвердженої копії). */
 function tabGrid(m, people) {
   const md = tabMonthData(m), cl = tabClose(m), out = {};
@@ -81,6 +93,7 @@ function tabGrid(m, people) {
       const a = tabAuto(p, d, md), o = ov[d];
       row[d] = o ? { c: o[0], h: o[1], src: 'man', why: 'змінено вручну (автоматично: ' + (a.c || 'явка') + ' ' + a.h + ')', man: true, auto: a } : a;
     }
+    tabPsRule(row);
     out[p.id] = row;
   }
   return out;
@@ -219,10 +232,9 @@ ACTS.tabxlsx = async d => {
   try {
     toast('Формую табель…');
     await loadExcel();
-    const r = await fetch('templates/tabel.xlsx', { cache: 'no-cache' });
-    if (!r.ok) throw new Error('немає шаблону табеля (' + r.status + ')');
+    const t = await tplBytes('tabel'); // стандартний або власний шаблон з «Шаблони документів»
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(await r.arrayBuffer());
+    await wb.xlsx.load(t.buf);
     const ws = wb.worksheets[0];
     // за 1–15 — перша половина; за другу половину й за місяць — увесь місяць з 1-го числа (остаточний табель)
     const people = tabPeople(m), grid = tabGrid(m, people), days = tabHalfDays(m, half === '1' ? '1' : 'all');
