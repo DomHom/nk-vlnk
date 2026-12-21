@@ -174,7 +174,6 @@ ROUTES.tabel = () => {
   if (lead) h += ohrCard(m);
   if (lead) h += card('Табель Excel', `<p class="small">За шаблоном «Табель обліку робочого часу» ОРУ, період: <b>${half === '1' ? '01–15' : '01–' + monthEnd(m).slice(8)} ${esc(monthName(m))}</b>${half === '1' ? ' (аванс)' : ' — увесь місяць'}. Підсумки в табелі рахуються формулами шаблону.</p>
     <button type="button" class="btn primary" data-act="tabxlsx" data-m="${m}" data-h="${half}">⬇ Завантажити табель Excel</button>
-    <button type="button" class="btn ghost" data-act="tabxlsxyear" data-m="${m}">⬇ Табель за ${m.slice(0, 4)} рік (аркуш на кожен місяць)</button>
     <details class="small"><summary>Норми годин офісного дня</summary><div class="row gap wrap">${fInp('Пн–Чт, год', 'tabNormDay', setting('tabNormDay', '8.25'), { mode: 'decimal' })}${fInp('Пт, год', 'tabNormFri', setting('tabNormFri', '7'), { mode: 'decimal' })}<button type="button" class="btn small" data-act="tabnorms">Зберегти</button></div></details>`);
   return page(lead ? 'Табель' : 'Мій табель', h, '#/staff');
 };
@@ -305,29 +304,6 @@ ACTS.tabxlsx = async d => {
     if (res !== 'declined') toast('Табель збережено: ' + name);
   } catch (e) { toast('Не вдалося сформувати табель: ' + (e.message || e)); }
 };
-/** Табель за рік: одна книга, аркуш на кожен місяць із січня до вибраного місяця (як «ТабельВЛНК26»). */
-ACTS.tabxlsxyear = async d => {
-  const m = d.m, y = m.slice(0, 4);
-  try {
-    toast('Формую табель за ' + y + ' рік…');
-    await loadExcel();
-    const out = new ExcelJS.Workbook();
-    for (let k = 1; k <= +m.slice(5); k++) {
-      const mm = y + '-' + z2(k);
-      const wb = await tabTplWorkbook();
-      const src = wb.worksheets[0];
-      tabFillSheet(src, mm, 'all');
-      const ws = out.addWorksheet(src.name);
-      const md = src.model;
-      ws.model = { ...md, name: src.name, mergeCells: md.merges }; // setter ExcelJS читає mergeCells, а getter віддає merges
-    }
-    out.calcProperties = { fullCalcOnLoad: true };
-    const name = `ТабельВЛНК${y.slice(2)}.xlsx`;
-    const res = await saveFile(name, new Blob([await out.xlsx.writeBuffer()], { type: XLSX_TYPE }));
-    if (res !== 'declined') toast('Табель збережено: ' + name);
-  } catch (e) { toast('Не вдалося сформувати табель за рік: ' + (e.message || e)); }
-};
-
 // ═════════ ШКІДЛИВІ УМОВИ (ОХР): журнал і табель обліку часу роботи із шкідливими умовами праці ═════════
 // Джерело — щоденні звіти, де виконувався радіографічний контроль (RT > 0): працівники бригади, крім водіїв за посадою
 // (робоче місце водія не атестоване). Дефектоскопіст, що в звіті вказаний водієм авто, у журнал потрапляє.
