@@ -18,6 +18,9 @@ const TAB_CODES = [
   ['НП', 'Тимчасове переведення на інше підприємство'], ['ДЛ', 'Додаткова відпустка для лікування'], ['ДВВ', 'Додаткова відпустка ветеранам війни'], ['ПНМ', 'Пошук нового місця роботи']
 ];
 const TAB_NAME = Object.fromEntries(TAB_CODES);
+/** Лікарняні (таблиця «Лікарняні»: personId, from, to, code ТН|НН, note) — запис на день або null. */
+const TAB_SICK_T = 'Лікарняні';
+const tabSickOf = (pid, d) => all(TAB_SICK_T).find(r => String(r.personId) === String(pid) && r.from && r.from <= d && (r.to || r.from) >= d) || null;
 /** Відсутність з картки працівника → код табеля. */
 const TAB_ABS = { 'лікарняний': 'ТН', 'ЗСУ': 'ІН', 'навчання': 'Н', 'відпустка': 'В' };
 const TAB_CLS = { ПС: 'tc-ps', ВВ: 'tc-off', В: 'tc-vac', Д: 'tc-vac', ТН: 'tc-sick', НН: 'tc-sick', ІН: 'tc-in', Н: 'tc-in', ПК: 'tc-in', ВД: 'tc-ps', ВДп: 'tc-ps' };
@@ -57,6 +60,8 @@ function tabAuto(p, d, md) {
   if (p.hireDate && d < p.hireDate) return { c: '', h: '', src: 'none', why: 'до дати прийняття на роботу' };
   const abs = p.absence && (!p.absenceFrom || p.absenceFrom <= d) && (!p.absenceTo || p.absenceTo >= d) ? p.absence : '';
   const vac = onVacation(p.id, d);
+  const sick = tabSickOf(p.id, d);
+  if (sick) return { c: sick.code === 'НН' ? 'НН' : 'ТН', h: we ? 'х' : norm, src: 'sick', why: 'лікарняний ' + uaDate(sick.from) + '–' + uaDate(sick.to || sick.from) + (sick.note ? ' (' + sick.note + ')' : ''), warn: md.rep[k] !== undefined ? 'На лікарняному, але є щоденний звіт' : '' };
   if (md.rep[k] !== undefined) {
     const conflict = abs ? 'у картці: ' + abs : vac ? 'за графіком відпустка' : '';
     return { c: 'ПС', h: Math.round((md.rep[k] || shiftHours(p.schedule)) * 100) / 100, src: 'rep', task: md.plan[k] ? md.plan[k].id : '', why: 'щоденний звіт', warn: conflict ? 'Є звіт, але ' + conflict : '' };
@@ -112,15 +117,16 @@ function tabGrid(m, people) {
 }
 /** Підсумки рядка за період. */
 function tabSum(row, days) {
-  let wd = 0, wh = 0, ps = 0, abs = 0;
+  let wd = 0, wh = 0, ps = 0, abs = 0, sick = 0;
   days.forEach(d => {
     const x = row[d]; if (!x) return;
     const h = num(x.h);
     if ((x.c === '' || x.c === 'ПС') && h > 0) { wd++; wh += h; }
     if (x.c === 'ПС') ps++;
+    if ((x.c === 'ТН' || x.c === 'НН') && x.h !== 'х') sick++;
     if (x.c && !['ПС', 'ВВ', 'СВ', 'РВ', 'РВД', 'ВЧ', 'РН', 'НУ', 'РС'].includes(x.c) && x.h !== 'х') abs++;
   });
-  return { wd, wh: Math.round(wh * 100) / 100, ps, abs };
+  return { wd, wh: Math.round(wh * 100) / 100, ps, abs, sick };
 }
 
 // ───────── екран «Табель» ─────────
@@ -145,7 +151,7 @@ ROUTES.tabel = () => {
   people.forEach(p => days.forEach(d => { const x = grid[p.id][d]; if (x && x.warn && x.src !== 'man' && x.src !== 'closed') warns.push(`${esc(shortName(p.pib))}, ${uaDate(d)}: ${esc(x.warn)}`); }));
   if (lead && warns.length) h += card('Перевірте · ' + warns.length, `<ul class="small">${warns.slice(0, 30).map(w => `<li>${w}</li>`).join('')}${warns.length > 30 ? `<li>і ще ${warns.length - 30}…</li>` : ''}</ul>`);
   // сітка
-  const head = `<tr><th class="tsticky">ПІБ</th>${days.map(d => `<th class="${tabWeekend(d) ? 'we' : ''}">${+d.slice(8)}<br><small>${['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][new Date(d + 'T12:00:00').getDay()]}</small></th>`).join('')}<th>Дні</th><th>Год</th><th>ПС</th><th>Неявки</th></tr>`;
+  const head = `<tr><th class="tsticky">ПІБ</th>${days.map(d => `<th class="${tabWeekend(d) ? 'we' : ''}">${+d.slice(8)}<br><small>${['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][new Date(d + 'T12:00:00').getDay()]}</small></th>`).join('')}<th>Дні</th><th>Год</th><th>ПС</th><th>Лік.</th><th>Неявки</th></tr>`;
   const rows = people.map(p => {
     const row = grid[p.id], s = tabSum(row, days);
     return `<tr><th class="tsticky"><a href="#/person/${esc(p.id)}">${esc(shortName(p.pib))}</a><br><small class="mute">${esc(p.tabNo || '')}</small></th>${days.map(d => {
@@ -153,10 +159,18 @@ ROUTES.tabel = () => {
       const inner = `<b>${esc(x.c || '·')}</b><span>${esc(String(x.h ?? ''))}</span>`;
       const tip = esc(uaDate(d) + ': ' + (x.c ? x.c + ' — ' + (TAB_NAME[x.c] || '') : 'явка') + ', ' + (x.h ?? '') + ' · ' + x.why + (x.warn ? ' · ⚠ ' + x.warn : ''));
       return `<td class="${cls}" title="${tip}">${lead && !cl[tabDayHalf(d)] ? `<a href="#/tabcell/${m}/${esc(p.id)}/${d.slice(8)}">${inner}</a>` : inner}</td>`;
-    }).join('')}<td><b>${s.wd}</b></td><td><b>${s.wh}</b></td><td>${s.ps}</td><td>${s.abs}</td></tr>`;
+    }).join('')}<td><b>${s.wd}</b></td><td><b>${s.wh}</b></td><td>${s.ps}</td><td>${s.sick || ''}</td><td>${s.abs}</td></tr>`;
   }).join('');
   h += `<div class="tw tabgrid"><table class="tab"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
   h += `<p class="small mute tlegend"><span class="tc tc-ps"><b>ПС</b></span> пересувний (зі звіту) · <span class="tc tc-ps tc-plan"><b>ПС</b></span> за планом, звіту ще немає · <span class="tc"><b>·</b></span> явка в офісі · <span class="tc tc-off"><b>ВВ</b></span> вихідний · <span class="tc tc-vac"><b>В</b></span> відпустка · <span class="tc tc-sick"><b>ТН</b></span> лікарняний · <span class="tc tc-in"><b>ІН</b></span> ЗСУ, інше · <span class="tc tc-man"><b>Р</b></span> змінено вручну${lead ? '. Натисніть на клітинку, щоб змінити код або години.' : ''}</p>`;
+  h += tabSickCard(m, people, lead);
+  h += card('Як табелюється', `<ul class="small">
+    <li><b>Пересувний характер робіт (ПС)</b> — за завданнями бригади й щоденними звітами в межах поточного місяця. Вахта — дні одного завдання підряд.</li>
+    <li><b>Перший і останній день вахти — 8 год</b>, усі інші дні вахти — <b>11 год</b>. Вахта з одного дня — 8 год. Вахта, що переходить через межу місяця, рахується в межах місяця.</li>
+    <li>Якщо в працівника в місяці є ПС, <b>інші дні не табелюються</b> (порожні клітинки) — крім відпусток, лікарняних та інших неявок.</li>
+    <li><b>Лікарняні</b> (ТН — оплачувана, НН — неоплачувана непрацездатність) мають перевагу над завданнями й звітами; вихідні в лікарняному — «х». Лікарняний перериває вахту.</li>
+    <li>Без ПС у місяці — звичайний офісний табель: Пн–Чт ${esc(setting('tabNormDay', '8.25'))} год, Пт ${esc(setting('tabNormFri', '7'))} год, вихідні — ВВ.</li>
+    <li>Ручні зміни клітинок (позначка <b>Р</b>) і затверджені половини місяця автоматично не перераховуються.</li></ul>`);
   if (lead) h += ohrCard(m);
   if (lead) h += card('Табель Excel', `<p class="small">За шаблоном «Табель обліку робочого часу» ОРУ, період: <b>${half === '1' ? '01–15' : '01–' + monthEnd(m).slice(8)} ${esc(monthName(m))}</b>${half === '1' ? ' (аванс)' : ' — увесь місяць'}. Підсумки в табелі рахуються формулами шаблону.</p>
     <button type="button" class="btn primary" data-act="tabxlsx" data-m="${m}" data-h="${half}">⬇ Завантажити табель Excel</button>
@@ -424,4 +438,34 @@ ACTS.ohrxlsx = async d => {
     const res = await saveFile(name, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     if (res !== 'declined') toast('Збережено: ' + name);
   } catch (e) { toast('Не вдалося сформувати: ' + (e.message || e)); }
+};
+
+// ───────── лікарняні ─────────
+function tabSickCard(m, people, lead) {
+  const from = m + '-01', to = monthEnd(m), ids = new Set(people.map(p => String(p.id)));
+  const list = all(TAB_SICK_T).filter(r => ids.has(String(r.personId)) && r.from <= to && (r.to || r.from) >= from)
+    .sort((a, b) => String(a.from).localeCompare(String(b.from)));
+  const name = pid => { const p = get('Персонал', pid); return p ? shortName(p.pib) : '—'; };
+  const days = r => dateRange(r.from > from ? r.from : from, (r.to || r.from) < to ? (r.to || r.from) : to).length;
+  let b = list.length ? `<div class="list">${list.map(r => `<div class="item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;text-align:left"><div><b>${esc(name(r.personId))}</b> · ${esc(r.code || 'ТН')} · ${uaDate(r.from)}–${uaDate(r.to || r.from)}
+      <div class="small mute">${days(r)} дн. у цьому місяці${r.note ? ' · ' + esc(r.note) : ''}</div></div>
+      ${lead ? `<button type="button" class="btn small ghost" data-act="tabsickdel" data-id="${esc(r.id)}">Видалити</button>` : ''}</div>`).join('')}</div>`
+    : '<p class="small mute">У цьому місяці лікарняних немає.</p>';
+  if (lead) b += `<details class="small"${list.length ? '' : ' open'}><summary>➕ Додати лікарняний</summary>` + form('tabsick', m,
+    `<div class="grid2">${fSel('Працівник', 'personId', people.map(p => [p.id, p.pib]), '', { req: true, none: '— виберіть —' })}${fSel('Вид', 'code', [['ТН', 'ТН — оплачувана непрацездатність'], ['НН', 'НН — неоплачувана непрацездатність']], 'ТН')}</div>
+     <div class="grid2">${fInp('З', 'from', from, { type: 'date', req: true })}${fInp('По', 'to', '', { type: 'date', hint: 'якщо ще триває — залиште порожнім і допишіть пізніше' })}</div>
+     ${fInp('Примітка', 'note', '', { ph: 'напр. № листка непрацездатності' })}`, { submit: 'Зберегти лікарняний' }) + '</details>';
+  return card('Лікарняні', b);
+}
+FORMS.tabsick = async (d, m) => {
+  if (!isLead()) return toast('Лише для керівника');
+  if (!d.personId || !d.from) return toast('Виберіть працівника й дату початку');
+  if (d.to && d.to < d.from) return toast('Дата «по» раніша за «з»');
+  await save(TAB_SICK_T, { personId: d.personId, from: d.from, to: d.to || d.from, code: d.code === 'НН' ? 'НН' : 'ТН', note: String(d.note || '').trim() });
+  savedMsg('Лікарняний збережено'); render();
+};
+ACTS.tabsickdel = async d => {
+  if (!await ask('Видалити лікарняний? Дні знову рахуватимуться автоматично.', 'Видалити')) return;
+  await remove(TAB_SICK_T, d.id);
+  savedMsg('Видалено'); render();
 };
