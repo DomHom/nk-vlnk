@@ -298,7 +298,8 @@ ACTS.tabxlsx = async d => {
 };
 
 // ═════════ ШКІДЛИВІ УМОВИ (ОХР): журнал і табель обліку часу роботи із шкідливими умовами праці ═════════
-// Джерело — щоденні звіти, де виконувався радіографічний контроль (RT > 0): працівники бригади, крім водія.
+// Джерело — щоденні звіти, де виконувався радіографічний контроль (RT > 0): працівники бригади, крім водіїв за посадою
+// (робоче місце водія не атестоване). Дефектоскопіст, що в звіті вказаний водієм авто, у журнал потрапляє.
 // Години — 5,5…6,25 з кроком 0,25, випадково, але стабільно (не змінюються при повторному формуванні; «Інші години» — новий варіант).
 const OHR_STEPS = [5.5, 5.75, 6, 6.25];
 const ohrSeed = m => setting('ohrSeed:' + m, '1');
@@ -314,7 +315,7 @@ function ohrData(m) {
   const seen = new Set();
   reportsIn(from, to, ohrIsRt).sort((a, b) => a.date.localeCompare(b.date)).forEach(r => {
     const o = ohrObj(r), oid = o.id || r.objectId || '—';
-    arr(r.workers).filter(w => w !== r.driverId).forEach(pid => {
+    arr(r.workers).filter(w => !ohrNotAttested(w)).forEach(pid => {
       if (seen.has(pid + '|' + r.date)) return; // один запис на людину за день
       seen.add(pid + '|' + r.date);
       const P = byP[pid] = byP[pid] || {};
@@ -326,6 +327,8 @@ function ohrData(m) {
   const pids = Object.keys(byP).sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
   return { people: pids.map(pid => ({ p: get('Персонал', pid) || { id: pid, pib: personName(pid) }, objs: Object.values(byP[pid]).sort((a, b) => a.days[0][0].localeCompare(b.days[0][0])) })) };
 }
+/** Робоче місце не атестоване на шкідливі умови — посада «водій». */
+const ohrNotAttested = pid => /водій/i.test(String((get('Персонал', pid) || {}).posada || ''));
 const ohrObjText = o => String(o.name || o.short || '—').trim();
 
 function ohrCard(m) {
@@ -335,7 +338,7 @@ function ohrCard(m) {
     return [esc(shortName(p.pib || '')), days, Math.round(hrs * 100) / 100, objs.map(x => esc(x.o.short || ohrObjText(x.o))).join('<br>')];
   });
   return card('Шкідливі умови праці (ОХР) · ' + esc(monthName(m)),
-    `<p class="small mute">Дні, коли працівник був у звіті з радіографічним контролем (RT), крім водія. Години — випадково від 5,5 до 6,25 з кроком 0,25; при повторному формуванні не змінюються.</p>` +
+    `<p class="small mute">Дні, коли працівник був у звіті з радіографічним контролем (RT), крім водіїв за посадою (їхнє робоче місце не атестоване). Години — випадково від 5,5 до 6,25 з кроком 0,25; при повторному формуванні не змінюються.</p>` +
     (rows.length ? table(['Працівник', 'Днів', 'Годин', 'Обʼєкти'], rows, 'first') : empty('За цей місяць звітів з RT немає')) +
     `<div class="row gap wrap"><button type="button" class="btn primary" data-act="ohrxlsx" data-m="${m}"${rows.length ? '' : ' disabled'}>⬇ Журнал і табель ОХР (Excel)</button>
      <button type="button" class="btn ghost" data-act="ohrseed" data-m="${m}"${rows.length ? '' : ' disabled'}>🎲 Інші години</button></div>`);
