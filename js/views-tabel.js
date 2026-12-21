@@ -174,6 +174,7 @@ ROUTES.tabel = () => {
   if (lead) h += ohrCard(m);
   if (lead) h += card('Табель Excel', `<p class="small">За шаблоном «Табель обліку робочого часу» ОРУ, період: <b>${half === '1' ? '01–15' : '01–' + monthEnd(m).slice(8)} ${esc(monthName(m))}</b>${half === '1' ? ' (аванс)' : ' — увесь місяць'}. Підсумки в табелі рахуються формулами шаблону.</p>
     <button type="button" class="btn primary" data-act="tabxlsx" data-m="${m}" data-h="${half}">⬇ Завантажити табель Excel</button>
+    <button type="button" class="btn ghost" data-act="tabxlsxyear" data-m="${m}">⬇ Табель за ${m.slice(0, 4)} рік (аркуш на кожен місяць)</button>
     <details class="small"><summary>Норми годин офісного дня</summary><div class="row gap wrap">${fInp('Пн–Чт, год', 'tabNormDay', setting('tabNormDay', '8.25'), { mode: 'decimal' })}${fInp('Пт, год', 'tabNormFri', setting('tabNormFri', '7'), { mode: 'decimal' })}<button type="button" class="btn small" data-act="tabnorms">Зберегти</button></div></details>`);
   return page(lead ? 'Табель' : 'Мій табель', h, '#/staff');
 };
@@ -253,48 +254,78 @@ ACTS.tabnorms = async () => {
 const TAB_TPL = { first: 36, pairs: 30, dayCol: 6 };
 /** «Іваненко Іван Іванович» → «ІВАНЕНКО Іван Іванович» (як у шаблоні). */
 const tabPib = s => { const w = String(s || '').trim().split(/\s+/); return w.length ? [w[0].toUpperCase(), ...w.slice(1)].join(' ') : ''; };
+/** Заповнює аркуш шаблону ОРУ за місяць m (half: '1' — 1–15, інакше весь місяць); аркуш називається «грудень 2026». */
+function tabFillSheet(ws, m, half) {
+  const people = tabPeople(m), grid = tabGrid(m, people), days = tabHalfDays(m, half === '1' ? '1' : 'all');
+  if (people.length > TAB_TPL.pairs) throw new Error(`у шаблоні місце для ${TAB_TPL.pairs} працівників, а їх ${people.length}`);
+  ws.name = monthName(m).slice(0, 31);
+  ws.getCell('BD5').value = monthName(m);
+  ws.getCell('BH5').value = days[0].slice(8);
+  ws.getCell('BJ5').value = days[days.length - 1].slice(8);
+  people.forEach((p, i) => {
+    const row = TAB_TPL.first + 2 * i;
+    ws.getCell(row, 1).value = i + 1;
+    ws.getCell(row, 2).value = /^\d+$/.test(String(p.tabNo || '')) ? Number(p.tabNo) : (p.tabNo || '');
+    ws.getCell(row, 3).value = p.sex || 'ч';
+    ws.getCell(row, 4).value = tabPib(p.pib);
+    ws.getCell(row, 5).value = p.posada || '';
+    days.forEach(dd => {
+      const x = grid[p.id][dd], col = TAB_TPL.dayCol + (+dd.slice(8)) - 1;
+      ws.getCell(row, col).value = x.c || null;
+      ws.getCell(row + 1, col).value = x.h === '' || x.h === undefined ? null : x.h === 'х' ? 'х' : num(x.h);
+    });
+  });
+  // незайняті рядки працівників ховаємо — підсумки, підписи й легенда йдуть одразу під списком (як у табелі ВЛНК)
+  for (let i = people.length; i < TAB_TPL.pairs; i++) { ws.getRow(TAB_TPL.first + 2 * i).hidden = true; ws.getRow(TAB_TPL.first + 2 * i + 1).hidden = true; }
+  // ExcelJS псує область друку з шаблону ($A1 замість $A$1) — прибираємо її; pageSetUpPr/outlinePr — теж (інакше Excel вважає файл пошкодженим)
+  if (ws.pageSetup) delete ws.pageSetup.printArea;
+  if (ws.properties) delete ws.properties.outlineProperties;
+  for (let c = 66; c <= 72; c++) ws.getColumn(c).hidden = true; // службові стовпці BN…BT
+  ws.getColumn(39).hidden = true; // «Надурочно» (AM) — як у табелі ВЛНК
+  ws.pageSetup = { ...(ws.pageSetup || {}), orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true };
+  return days;
+}
+async function tabTplWorkbook() {
+  const t = await tplBytes('tabel'); // стандартний або власний шаблон з «Шаблони документів»
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(t.buf);
+  return wb;
+}
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 ACTS.tabxlsx = async d => {
   const m = d.m, half = d.h;
   try {
     toast('Формую табель…');
     await loadExcel();
-    const t = await tplBytes('tabel'); // стандартний або власний шаблон з «Шаблони документів»
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(t.buf);
-    const ws = wb.worksheets[0];
-    // за 1–15 — перша половина; за другу половину й за місяць — увесь місяць з 1-го числа (остаточний табель)
-    const people = tabPeople(m), grid = tabGrid(m, people), days = tabHalfDays(m, half === '1' ? '1' : 'all');
-    if (people.length > TAB_TPL.pairs) throw new Error(`у шаблоні місце для ${TAB_TPL.pairs} працівників, а їх ${people.length}`);
-    ws.getCell('BD5').value = monthName(m);
-    ws.getCell('BH5').value = days[0].slice(8);
-    ws.getCell('BJ5').value = days[days.length - 1].slice(8);
-    people.forEach((p, i) => {
-      const row = TAB_TPL.first + 2 * i;
-      ws.getCell(row, 1).value = i + 1;
-      ws.getCell(row, 2).value = /^\d+$/.test(String(p.tabNo || '')) ? Number(p.tabNo) : (p.tabNo || '');
-      ws.getCell(row, 3).value = p.sex || 'ч';
-      ws.getCell(row, 4).value = tabPib(p.pib);
-      ws.getCell(row, 5).value = p.posada || '';
-      days.forEach(dd => {
-        const x = grid[p.id][dd], col = TAB_TPL.dayCol + (+dd.slice(8)) - 1;
-        ws.getCell(row, col).value = x.c || null;
-        ws.getCell(row + 1, col).value = x.h === '' || x.h === undefined ? null : x.h === 'х' ? 'х' : num(x.h);
-      });
-    });
-    for (let i = people.length; i < TAB_TPL.pairs; i++) { ws.getRow(TAB_TPL.first + 2 * i).hidden = true; ws.getRow(TAB_TPL.first + 2 * i + 1).hidden = true; }
-    // ExcelJS псує область друку з шаблону ($A1 замість $A$1) — прибираємо її, а службові рядки й стовпці за межами друку ховаємо
-    if (ws.pageSetup) delete ws.pageSetup.printArea;
-    // ExcelJS пише pageSetUpPr перед outlinePr — Excel вважає такий файл пошкодженим; outlinePr не потрібен
-    if (ws.properties) delete ws.properties.outlineProperties;
-    for (let r = 110; r <= ws.rowCount; r++) ws.getRow(r).hidden = true;
-    for (let c = 66; c <= 72; c++) ws.getColumn(c).hidden = true;
-    ws.pageSetup = { ...(ws.pageSetup || {}), orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true };
+    const wb = await tabTplWorkbook();
+    const days = tabFillSheet(wb.worksheets[0], m, half);
     wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
-    const buf = await wb.xlsx.writeBuffer();
     const name = `Табель_ВЛНК_${m}_${days[0].slice(8)}-${days[days.length - 1].slice(8)}.xlsx`;
-    const res = await saveFile(name, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const res = await saveFile(name, new Blob([await wb.xlsx.writeBuffer()], { type: XLSX_TYPE }));
     if (res !== 'declined') toast('Табель збережено: ' + name);
   } catch (e) { toast('Не вдалося сформувати табель: ' + (e.message || e)); }
+};
+/** Табель за рік: одна книга, аркуш на кожен місяць із січня до вибраного місяця (як «ТабельВЛНК26»). */
+ACTS.tabxlsxyear = async d => {
+  const m = d.m, y = m.slice(0, 4);
+  try {
+    toast('Формую табель за ' + y + ' рік…');
+    await loadExcel();
+    const out = new ExcelJS.Workbook();
+    for (let k = 1; k <= +m.slice(5); k++) {
+      const mm = y + '-' + z2(k);
+      const wb = await tabTplWorkbook();
+      const src = wb.worksheets[0];
+      tabFillSheet(src, mm, 'all');
+      const ws = out.addWorksheet(src.name);
+      const md = src.model;
+      ws.model = { ...md, name: src.name, mergeCells: md.merges }; // setter ExcelJS читає mergeCells, а getter віддає merges
+    }
+    out.calcProperties = { fullCalcOnLoad: true };
+    const name = `ТабельВЛНК${y.slice(2)}.xlsx`;
+    const res = await saveFile(name, new Blob([await out.xlsx.writeBuffer()], { type: XLSX_TYPE }));
+    if (res !== 'declined') toast('Табель збережено: ' + name);
+  } catch (e) { toast('Не вдалося сформувати табель за рік: ' + (e.message || e)); }
 };
 
 // ═════════ ШКІДЛИВІ УМОВИ (ОХР): журнал і табель обліку часу роботи із шкідливими умовами праці ═════════
