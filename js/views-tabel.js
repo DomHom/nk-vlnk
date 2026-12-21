@@ -76,7 +76,7 @@ function tabAuto(p, d, md) {
   return { c: '', h: norm, src: 'auto', why: 'робочий день' };
 }
 /** Працівник з «ПС» у місяці (дні вахти — за завданнями бригади й щоденними звітами в межах місяця):
-    вахта — безперервний ряд днів «ПС» одного завдання; перший і останній день вахти — 8 год, решта днів вахти — 11 год
+    вахта — безперервний ряд днів «ПС» у межах половини місяця (1–15, 16–кінець); перший і останній день вахти — 8 год, решта днів вахти — 11 год
     (вахта, що переходить через межу місяця, рахується в межах місяця). Інші дні (явка, вихідні) не табелюються.
     Відпустки, лікарняні та інші неявки, ручні виправлення й затверджені дні не змінюються. */
 function tabPsRule(row) {
@@ -85,9 +85,8 @@ function tabPsRule(row) {
   let i = 0;
   while (i < days.length) {
     if (!row[days[i]] || row[days[i]].c !== 'ПС') { i++; continue; }
-    // вахта — дні одного завдання підряд; нове завдання (наприклад, з 16-го числа) — нова вахта
-    const same = (a, b) => b && b.c === 'ПС' && !(a.task && b.task && a.task !== b.task);
-    let j = i; while (j + 1 < days.length && same(row[days[j]], row[days[j + 1]])) j++;
+    // вахта — безперервні дні ПС у межах половини місяця (бригади працюють 1–15 і 16–кінець місяця)
+    let j = i; while (j + 1 < days.length && row[days[j + 1]] && row[days[j + 1]].c === 'ПС' && +days[j + 1].slice(8) !== 16) j++;
     for (let k = i; k <= j; k++) {
       const x = row[days[k]];
       if (!x.man && x.src !== 'closed') row[days[k]] = { ...x, h: k === i || k === j ? 8 : 11, why: (x.why || '') + (k === i ? ' · перший день вахти' : k === j ? ' · останній день вахти' : '') };
@@ -143,7 +142,16 @@ ROUTES.tabel = () => {
   if (lead) {
     const st = k => cl[k] ? `<span class="ok">✓ затверджено ${esc(fmtDT(cl[k].at).slice(0, 10))}${cl[k].by ? ' · ' + esc(cl[k].by) : ''}</span> <button type="button" class="btn small ghost" data-act="tabopen" data-m="${m}" data-k="${k}">Відкрити для змін</button>`
       : `<span class="mute">не затверджено</span> <button type="button" class="btn small primary" data-act="tabclose" data-m="${m}" data-k="${k}">Затвердити</button>`;
-    h += card('Затвердження', `<div class="small">1–15: ${st('h1')}</div><div class="small">16–${monthEnd(m).slice(8)}: ${st('h2')}</div>
+    // чи відрізняється затверджене від розрахунку за поточними правилами
+    const md0 = tabMonthData(m), diff = { h1: 0, h2: 0 };
+    people.forEach(p => {
+      const ov = tabOv(m, p.id), row = {};
+      dateRange(m + '-01', monthEnd(m)).forEach(d => { const o = ov[d]; row[d] = o ? { c: o[0], h: o[1], man: true } : tabAuto(p, d, md0); });
+      tabPsRule(row);
+      Object.entries(row).forEach(([d, x]) => { const k = tabDayHalf(d), sn = cl[k] && cl[k].snap && cl[k].snap[p.id] && cl[k].snap[p.id][d]; if (cl[k] && sn && (String(sn[0] || '') !== String(x.c || '') || String(sn[1] ?? '') !== String(x.h ?? ''))) diff[k]++; });
+    });
+    const dw = k => diff[k] ? `<div class="small warn">⚠ Затверджене відрізняється від розрахунку за поточними правилами (${diff[k]} дн.). Щоб перерахувати — «Відкрити для змін», перевірте й затвердіть знову.</div>` : '';
+    h += card('Затвердження', `<div class="small">1–15: ${st('h1')}</div>${dw('h1')}<div class="small">16–${monthEnd(m).slice(8)}: ${st('h2')}</div>${dw('h2')}
       <p class="small mute">Затверджений період не змінюється від нових звітів і відпусток. Щоб виправити — відкрийте його для змін.</p>`);
   }
   // попередження
@@ -165,7 +173,7 @@ ROUTES.tabel = () => {
   h += `<p class="small mute tlegend"><span class="tc tc-ps"><b>ПС</b></span> пересувний (зі звіту) · <span class="tc tc-ps tc-plan"><b>ПС</b></span> за планом, звіту ще немає · <span class="tc"><b>·</b></span> явка в офісі · <span class="tc tc-off"><b>ВВ</b></span> вихідний · <span class="tc tc-vac"><b>В</b></span> відпустка · <span class="tc tc-sick"><b>ТН</b></span> лікарняний · <span class="tc tc-in"><b>ІН</b></span> ЗСУ, інше · <span class="tc tc-man"><b>Р</b></span> змінено вручну${lead ? '. Натисніть на клітинку, щоб змінити код або години.' : ''}</p>`;
   h += tabSickCard(m, people, lead);
   h += card('Як табелюється', `<ul class="small">
-    <li><b>Пересувний характер робіт (ПС)</b> — за завданнями бригади й щоденними звітами в межах поточного місяця. Вахта — дні одного завдання підряд.</li>
+    <li><b>Пересувний характер робіт (ПС)</b> — за завданнями бригади й щоденними звітами в межах поточного місяця. Вахта — дні ПС підряд у межах половини місяця (1–15 і 16–кінець).</li>
     <li><b>Перший і останній день вахти — 8 год</b>, усі інші дні вахти — <b>11 год</b>. Вахта з одного дня — 8 год. Вахта, що переходить через межу місяця, рахується в межах місяця.</li>
     <li>Якщо в працівника в місяці є ПС, <b>інші дні не табелюються</b> (порожні клітинки) — крім відпусток, лікарняних та інших неявок.</li>
     <li><b>Лікарняні</b> (ТН — оплачувана, НН — неоплачувана непрацездатність) мають перевагу над завданнями й звітами; вихідні в лікарняному — «х». Лікарняний перериває вахту.</li>
@@ -175,6 +183,15 @@ ROUTES.tabel = () => {
   if (lead) h += card('Табель Excel', `<p class="small">За шаблоном «Табель обліку робочого часу» ОРУ, період: <b>${half === '1' ? '01–15' : '01–' + monthEnd(m).slice(8)} ${esc(monthName(m))}</b>${half === '1' ? ' (аванс)' : ' — увесь місяць'}. Підсумки в табелі рахуються формулами шаблону.</p>
     <button type="button" class="btn primary" data-act="tabxlsx" data-m="${m}" data-h="${half}">⬇ Завантажити табель Excel</button>
     <details class="small"><summary>Норми годин офісного дня</summary><div class="row gap wrap">${fInp('Пн–Чт, год', 'tabNormDay', setting('tabNormDay', '8.25'), { mode: 'decimal' })}${fInp('Пт, год', 'tabNormFri', setting('tabNormFri', '7'), { mode: 'decimal' })}<button type="button" class="btn small" data-act="tabnorms">Зберегти</button></div></details>`);
+  if (lead) {
+    const rec = recentEmails();
+    h += card('Надіслати на пошту', `<p class="small">Табель — за період <b>${half === '1' ? '01–15' : '01–' + monthEnd(m).slice(8)} ${esc(monthName(m))}</b>; журнал і табель ОХР — за весь місяць. Файли також зберігаються в «Сформовані документи».</p>
+      <label class="row gap"><input type="checkbox" id="tabmailT" checked> Табель обліку робочого часу</label>
+      <label class="row gap"><input type="checkbox" id="tabmailO" checked> Журнал і табель ОХР (шкідливі умови)</label>
+      <label class="f"><span>Email (кілька — через кому)</span><input id="tabmailto" type="text" inputmode="email" autocomplete="off" list="tabmailrec" value="${esc(rec[0] || '')}"></label>
+      <datalist id="tabmailrec">${rec.map(e => `<option value="${esc(e)}">`).join('')}</datalist>
+      <button type="button" class="btn primary" id="tabmailbtn" data-act="tabmail" data-m="${m}" data-h="${half}">✉ Сформувати й надіслати</button>`);
+  }
   return page(lead ? 'Табель' : 'Мій табель', h, '#/staff');
 };
 
@@ -291,18 +308,45 @@ async function tabTplWorkbook() {
   return wb;
 }
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+/** Табель за місяць (half '1' — 1–15) → {name, buf}. */
+async function tabBuild(m, half) {
+  await loadExcel();
+  const wb = await tabTplWorkbook();
+  const days = tabFillSheet(wb.worksheets[0], m, half);
+  wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
+  return { name: `Табель_ВЛНК_${m}_${days[0].slice(8)}-${days[days.length - 1].slice(8)}.xlsx`, buf: await wb.xlsx.writeBuffer() };
+}
 ACTS.tabxlsx = async d => {
-  const m = d.m, half = d.h;
   try {
     toast('Формую табель…');
-    await loadExcel();
-    const wb = await tabTplWorkbook();
-    const days = tabFillSheet(wb.worksheets[0], m, half);
-    wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
-    const name = `Табель_ВЛНК_${m}_${days[0].slice(8)}-${days[days.length - 1].slice(8)}.xlsx`;
-    const res = await saveFile(name, new Blob([await wb.xlsx.writeBuffer()], { type: XLSX_TYPE }));
-    if (res !== 'declined') toast('Табель збережено: ' + name);
+    const f = await tabBuild(d.m, d.h);
+    const res = await saveFile(f.name, new Blob([f.buf], { type: XLSX_TYPE }));
+    if (res !== 'declined') toast('Табель збережено: ' + f.name);
   } catch (e) { toast('Не вдалося сформувати табель: ' + (e.message || e)); }
+};
+/** Надіслати на пошту вибрані документи: табель (за вибраний період) та/або журнал і табель ОХР. */
+ACTS.tabmail = async d => {
+  const email = normEmails(($('#tabmailto') || {}).value);
+  if (!email) return toast('Вкажіть коректний email (кілька адрес — через кому)');
+  const wantT = ($('#tabmailT') || {}).checked, wantO = ($('#tabmailO') || {}).checked;
+  if (!wantT && !wantO) return toast('Виберіть, що надіслати');
+  if (MODE !== 'live') return toast('У демо листи не надсилаються');
+  if (!navigator.onLine) return toast('Потрібен інтернет');
+  const btn = $('#tabmailbtn'); if (btn) btn.disabled = true;
+  try {
+    toast('Формую й надсилаю…');
+    const built = [];
+    if (wantT) built.push(await tabBuild(d.m, d.h));
+    if (wantO) built.push(await ohrBuild(d.m));
+    const files = [];
+    for (const f of built) files.push({ key: await cfPutGen(['Сформовані документи', d.m], f.name, new Uint8Array(f.buf), XLSX_TYPE), name: f.name });
+    const subject = [wantT ? 'Табель' : '', wantO ? 'журнал і табель ОХР' : ''].filter(Boolean).join(', ').replace(/^ж/, 'Ж') + ' ВЛНК — ' + monthName(d.m);
+    const r = await api({ action: 'mailfiles', email, subject, text: subject + '. Файли — у вкладенні.', files }, 180000).catch(e => ({ ok: false, error: e.message }));
+    if (!r.ok) throw new Error(r.error);
+    await rememberEmail(email).catch(() => {});
+    toast('Надіслано на ' + (r.to || email));
+  } catch (e) { toast('Не надіслано: ' + (e.message || e)); }
+  finally { if (btn) btn.disabled = false; }
 };
 // ═════════ ШКІДЛИВІ УМОВИ (ОХР): журнал і табель обліку часу роботи із шкідливими умовами праці ═════════
 // Джерело — щоденні звіти, де виконувався радіографічний контроль (RT > 0): працівники бригади, крім водіїв за посадою
@@ -358,13 +402,12 @@ ACTS.ohrseed = async d => {
   savedMsg('Години змінено'); render();
 };
 
-ACTS.ohrxlsx = async d => {
-  const m = d.m;
-  try {
-    toast('Формую журнал і табель ОХР…');
+/** Журнал і табель ОХР за місяць → {name, buf}. */
+async function ohrBuild(m) {
+  {
     await loadExcel();
     const D = ohrData(m);
-    if (!D.people.length) return toast('За цей місяць звітів з RT немає');
+    if (!D.people.length) throw new Error('за цей місяць звітів з RT немає');
     const wb = wbNew();
     const thin = { style: 'thin' }, box = { top: thin, left: thin, bottom: thin, right: thin };
     const st = (c, o = {}) => { c.font = { name: FONT, size: o.size || 9, bold: !!o.bold }; c.alignment = { vertical: 'middle', horizontal: o.h || 'center', wrapText: true, ...(o.rot ? { textRotation: o.rot } : {}) }; if (o.border !== false) c.border = box; };
@@ -443,10 +486,15 @@ ACTS.ohrxlsx = async d => {
     j.views = [{ state: 'frozen', ySplit: 10 }];
     [t, j].forEach(ws => { if (ws.properties) delete ws.properties.outlineProperties; });
     wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
-    const buf = await wb.xlsx.writeBuffer();
-    const name = `ОХР_ВЛНК_${m}.xlsx`;
-    const res = await saveFile(name, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    if (res !== 'declined') toast('Збережено: ' + name);
+    return { name: `ОХР_ВЛНК_${m}.xlsx`, buf: await wb.xlsx.writeBuffer() };
+  }
+}
+ACTS.ohrxlsx = async d => {
+  try {
+    toast('Формую журнал і табель ОХР…');
+    const f = await ohrBuild(d.m);
+    const res = await saveFile(f.name, new Blob([f.buf], { type: XLSX_TYPE }));
+    if (res !== 'declined') toast('Збережено: ' + f.name);
   } catch (e) { toast('Не вдалося сформувати: ' + (e.message || e)); }
 };
 
