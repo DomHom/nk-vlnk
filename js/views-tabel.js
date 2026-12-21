@@ -59,27 +59,39 @@ function tabAuto(p, d, md) {
   const vac = onVacation(p.id, d);
   if (md.rep[k] !== undefined) {
     const conflict = abs ? 'у картці: ' + abs : vac ? 'за графіком відпустка' : '';
-    return { c: 'ПС', h: Math.round((md.rep[k] || shiftHours(p.schedule)) * 100) / 100, src: 'rep', why: 'щоденний звіт', warn: conflict ? 'Є звіт, але ' + conflict : '' };
+    return { c: 'ПС', h: Math.round((md.rep[k] || shiftHours(p.schedule)) * 100) / 100, src: 'rep', task: md.plan[k] ? md.plan[k].id : '', why: 'щоденний звіт', warn: conflict ? 'Є звіт, але ' + conflict : '' };
   }
   if (abs && TAB_ABS[abs]) return { c: TAB_ABS[abs], h: we ? 'х' : norm, src: 'abs', why: 'відсутність у картці: ' + abs };
   if (vac) return { c: 'В', h: we ? 'х' : norm, src: 'vac', why: 'відпустка за графіком' };
   if (md.plan[k]) {
     const t = md.plan[k];
-    return { c: 'ПС', h: shiftHours(p.schedule), src: 'plan', why: 'за планом: ' + taskLabel(t) + ' (звіту немає)', warn: d < today() ? 'Немає щоденного звіту' : '' };
+    return { c: 'ПС', h: shiftHours(p.schedule), src: 'plan', task: t.id, why: 'за планом: ' + taskLabel(t) + ' (звіту немає)', warn: d < today() ? 'Немає щоденного звіту' : '' };
   }
   if (we) return { c: 'ВВ', h: 'х', src: 'auto', why: 'вихідний' };
   return { c: '', h: norm, src: 'auto', why: 'робочий день' };
 }
-/** Години «ПС»: 1, 15, 16 і останнє число місяця — 8, решта днів — 11. */
-const tabPsHours = d => [1, 15, 16, +monthEnd(d.slice(0, 7)).slice(8)].includes(+d.slice(8)) ? 8 : 11;
-/** Працівник з «ПС» у місяці: дні «ПС» — за годинами tabPsHours, інші дні (явка, вихідні) не табелюються.
+/** Працівник з «ПС» у місяці (дні вахти — за завданнями бригади й щоденними звітами в межах місяця):
+    вахта — безперервний ряд днів «ПС» одного завдання; перший і останній день вахти — 8 год, решта днів вахти — 11 год
+    (вахта, що переходить через межу місяця, рахується в межах місяця). Інші дні (явка, вихідні) не табелюються.
     Відпустки, лікарняні та інші неявки, ручні виправлення й затверджені дні не змінюються. */
 function tabPsRule(row) {
-  if (!Object.values(row).some(x => x && x.c === 'ПС')) return;
-  Object.entries(row).forEach(([d, x]) => {
-    if (!x || x.man || x.src === 'closed') return;
-    if (x.c === 'ПС') row[d] = { ...x, h: tabPsHours(d) };
-    else if (x.c === '' || x.c === 'ВВ') row[d] = { c: '', h: '', src: 'auto', why: 'не табелюється — у місяці пересувний характер робіт (ПС)' };
+  const days = Object.keys(row).sort();
+  if (!days.some(d => row[d] && row[d].c === 'ПС')) return;
+  let i = 0;
+  while (i < days.length) {
+    if (!row[days[i]] || row[days[i]].c !== 'ПС') { i++; continue; }
+    // вахта — дні одного завдання підряд; нове завдання (наприклад, з 16-го числа) — нова вахта
+    const same = (a, b) => b && b.c === 'ПС' && !(a.task && b.task && a.task !== b.task);
+    let j = i; while (j + 1 < days.length && same(row[days[j]], row[days[j + 1]])) j++;
+    for (let k = i; k <= j; k++) {
+      const x = row[days[k]];
+      if (!x.man && x.src !== 'closed') row[days[k]] = { ...x, h: k === i || k === j ? 8 : 11, why: (x.why || '') + (k === i ? ' · перший день вахти' : k === j ? ' · останній день вахти' : '') };
+    }
+    i = j + 1;
+  }
+  days.forEach(d => {
+    const x = row[d];
+    if (x && !x.man && x.src !== 'closed' && (x.c === '' || x.c === 'ВВ')) row[d] = { c: '', h: '', src: 'auto', why: 'не табелюється — у місяці пересувний характер робіт (ПС)' };
   });
 }
 /** Сітка місяця: {pid: {date: {c, h, src, why, warn, man}}} (затверджені половини — із затвердженої копії). */
