@@ -35,7 +35,7 @@ const HUBS = {
   ohs: () => [['#/brief', 'Інструктажі'], ['#/acq', 'Ознайомлення'], ['#/docs', 'Інструкції'], ['#/nd', 'НД'], ['#/ackmatrix', 'Журнал ознайомлення']],
   equip: () => [['#/equip', 'Прилади'], ['#/kit', 'Комплектація авто'], ['#/kitnorm', 'Норми комплектації', isLead()]],
   tech: () => [['#/cars', 'Автомобілі'], ['#/stock', 'Склад матеріалів'], ['#/fleet', 'Норми палива й генератори', isLead()], ['#/fuel', 'Паливо'], ['#/norms', 'Норми матеріалів']],
-  settings: () => [['#/settings', 'Загальні'], ['#/access', 'Доступ', isLead()], ['#/archive', 'Архів протоколів', isLead()], ['#/cf', 'Cloudflare', isLead() && isCf()], ['#/templates', 'Шаблони документів', isLead() && isCf()], ['#/mailcfg', 'Пошта (листи з порталу)', isLead() && isCf()], ['#/migrate', 'Перенесення в НК ВЛНК', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/msexport', 'Перенесення на Microsoft 365', isLead() && isCf()], ['#/m365', 'Microsoft 365', (isLead() || isM365()) && !isCf()]]
+  settings: () => [['#/settings', 'Загальні'], ['#/access', 'Доступ', isLead()], ['#/archive', 'Архів протоколів', isLead()], ['#/cf', 'Cloudflare', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/templates', 'Шаблони документів', isLead() && isCf()], ['#/mailcfg', 'Пошта (листи з порталу)', isLead() && isCf()], ['#/migrate', 'Перенесення в НК ВЛНК', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/msexport', 'Перенесення на Microsoft 365', isLead() && isCf()], ['#/m365', 'Microsoft 365', (isLead() || isM365()) && !isCf()]]
 };
 /** Назва розділу в заголовку екрана (для розділів, зібраних з кількох колишніх екранів). */
 const HUB_TITLE = { people: 'Люди', ohs: 'Охорона праці й документи', equip: 'Обладнання', tech: 'Техніка й матеріали', plan: 'Планування' };
@@ -767,7 +767,7 @@ function pushCard() {
   else { st = '<span class="mute">вимкнено на цьому пристрої</span>'; btns = '<button type="button" class="btn small primary" data-act="pushon">📲 Увімкнути</button>'; }
   let h = `<div class="f"><span>Стан</span><div class="small">${st}</div><div class="row gap wrap">${btns}</div></div>
     <p class="small mute">Як у месенджерах: телефон покаже сповіщення про нові й змінені завдання, новини та PDF-матеріали, навіть коли портал закрито. Увімкніть на кожному телефоні окремо.</p>`;
-  if (isLead() && MODE === 'live' && pushIsCf()) h += `<p class="small mute">Сервер сповіщень — вбудований у портал (Cloudflare), налаштовувати нічого не потрібно. Кожен працівник вмикає сповіщення на своєму телефоні кнопкою «Увімкнути».</p>`;
+  if (isLead() && MODE === 'live' && pushIsCf()) h += `<p class="small mute">Сервер сповіщень — вбудований у портал${(typeof isGs === 'function' && isGs()) ? '' : ' (Cloudflare)'}, налаштовувати нічого не потрібно. Кожен працівник вмикає сповіщення на своєму телефоні кнопкою «Увімкнути».</p>`;
   if (isLead() && MODE === 'live' && !pushIsCf()) {
     h += `<details class="pushadm"${url ? '' : ' open'}><summary class="small"><b>⚙️ Сервер сповіщень (керівник)</b> — ${url ? '<span class="ok">підключено</span>' : '<span class="warn">не підключено</span>'}</summary>
       <ol class="small">

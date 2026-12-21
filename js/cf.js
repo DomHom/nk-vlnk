@@ -274,7 +274,7 @@ FORMS.archive = async d => {
 
 // ───────── сторінка «Cloudflare»: стан і перенесення з Google-порталу ─────────
 ROUTES.cf = () => {
-  if (!isLead()) return denied();
+  if (!isLead() || (typeof isGs === 'function' && isGs())) return denied(); // у НК ВЛНК сторінки Cloudflare немає
   const c = LS.json('cfCfg') || {};
   let h = card('Сервер', kv([
     ['Портал працює з', isCf() ? 'власним сервером Cloudflare' : 'Google (Apps Script)'],
