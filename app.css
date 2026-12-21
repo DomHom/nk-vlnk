@@ -502,3 +502,14 @@ table.yp td { min-width: 46px; }
 table.ypneed tr.grp th { background: color-mix(in srgb, var(--pri) 10%, var(--card)); text-align: left; }
 table.ypneed tr.rest td, table.ypneed tr.rest th { font-weight: 700; }
 .genmail { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+
+/* дні народження */
+.note.bday { display: flex; gap: 12px; align-items: center; background: linear-gradient(90deg, #fff7ed, #fef3c7); border-color: #f59e0b; }
+.note.bday .bday-ico { font-size: 34px; line-height: 1; }
+.bday-splash { position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.bday-card { position: relative; z-index: 2; background: var(--card, #fff); color: inherit; border-radius: 16px; padding: 24px; max-width: 380px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+.bday-card h2 { margin: 6px 0 10px; color: var(--pri); }
+.bday-conf { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.bday-conf i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: bdayfall 2.8s linear infinite; }
+@keyframes bdayfall { to { transform: translateY(105vh) rotate(540deg); } }
+@media (prefers-color-scheme: dark) { .note.bday { background: linear-gradient(90deg, #3b2a12, #3a3212); } }

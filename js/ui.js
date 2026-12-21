@@ -569,6 +569,8 @@ ROUTES.home = () => {
   if (UI.whatsNew && UI.whatsNew.length) h += `<div class="note whatsnew"><div class="row between"><b>🎉 Портал оновлено до версії ${VER}</b><button class="btn small ghost" data-act="wnclose" aria-label="Закрити">✕</button></div>
     <ul>${UI.whatsNew.flatMap(v => CHANGES[v]).slice(0, 8).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`;
   // нові новини — як повідомлення про оновлення, з фіксацією ознайомлення
+  h += typeof bdayHome === 'function' ? bdayHome() : '';
+  if (typeof bdaySplash === 'function') setTimeout(bdaySplash, 400);
   h += eqToConfirm().map(eqMoveBanner).join('');
   const nt = newsTodo();
   h += nt.slice(0, 3).map(newsBanner).join('') + (nt.length > 3 ? `<p class="small mute">І ще непрочитаних новин: ${nt.length - 3} — <a href="#/news">усі новини ›</a></p>` : '');

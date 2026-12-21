@@ -1133,7 +1133,7 @@ ROUTES.personform = (id = 'new', kind) => {
     // для відповідальних від замовника — лише ПІБ, посада, контакти, роль і примітка
     (vis0 ? fArea('Примітка', 'note', d.note, { rows: 2 }) : `
      ${fSel('Графік роботи', 'schedule', [['8', '8 год (08:00–17:00)'], ['11', '11 год (07:00–19:00)']], d.schedule)}
-     <div class="grid2">${fInp('Дата народження', 'birthDate', d.birthDate, { type: 'date', hint: 'для протоколу ІДК (рік народження)' })}</div>
+     <div class="grid2">${fInp('Дата народження', 'birthDate', d.birthDate, { type: 'date', hint: 'для протоколу ІДК (рік) і привітань (лише день і місяць)' })}${fChk('Не показувати день народження колегам', 'hideBirthday', d.hideBirthday)}</div>
      <div class="grid2">${fInp('Працевлаштований (дата прийняття на роботу)', 'hireDate', d.hireDate, { type: 'date' })}${fSel('Стать (для табеля)', 'sex', [['ч', 'чоловіча'], ['ж', 'жіноча']], d.sex || 'ч')}${fInp('Працює за фахом з', 'profSince', d.profSince, { type: 'date', hint: 'дата, з якої працює за професією' })}</div>
      ${fNum('Норма відпустки, днів', 'vacDays', d.vacDays, { ph: setting('vacDaysDefault', '24') })}
      <fieldset class="f"><legend>Відсутність (лікарняний, ЗСУ, навчання)</legend><div class="grid3">${fSel('Причина', 'absence', ABSENCES, d.absence, { none: '— на роботі —' })}${fInp('З', 'absenceFrom', d.absenceFrom, { type: 'date' })}${fInp('По', 'absenceTo', d.absenceTo, { type: 'date', hint: 'порожньо — до зміни' })}</div><small class="mute">Щорічні відпустки за графіком враховуються автоматично.</small></fieldset>
