@@ -503,7 +503,7 @@ DOCS.idk = p => {
   [1, 2, 3, 4, 5, 6, 11].forEach(i => ws.mergeCells(r, i, r + 1, i)); ws.mergeCells(r, 7, r, 10);
   ws.getRow(r).height = 30; ws.getRow(r + 1).height = 18; r += 2;
   const dz = x => x ? num(x.dose) : '';
-  const body = rows.map((x, i) => [i + 1, pibCaps(x.pib), x.birth ? uaDate(x.birth) : '', x.place, x.posada, x.dos, ...x.q.map(dz), r3(x.sum)]);
+  const body = rows.map((x, i) => [i + 1, pibCaps(x.pib), x.birth ? String(x.birth).slice(0, 4) : '', x.place, x.posada, x.dos, ...x.q.map(dz), r3(x.sum)]);
   body.push([rows.length + 1, 'ФОН', '', '', '', fon.dos, ...fon.q.map(dz), r3(fon.sum)]);
   body.forEach(row => {
     row.forEach((v, i) => { const c = ws.getCell(r, i + 1); c.value = v === '' ? null : v; c.font = { name: FONT, size: 10, bold: i === 1 && row[1] === 'ФОН' }; c.alignment = { horizontal: [1, 3, 4].includes(i) ? 'left' : 'center', vertical: 'middle', wrapText: true }; c.border = BORDER; if (i >= 6 && typeof v === 'number') c.numFmt = '0.000'; });

@@ -994,7 +994,7 @@ const idkYears = () => { const Y = +today().slice(0, 4); const ys = new Set([Y])
 function idkRows(y) {
   const ppl = staff().filter(p => p.role !== 'відвідувач' && (idkNeeded(p.id) || [1, 2, 3, 4].some(q => idkData(p.id)[idkKey(y, q)])))
     .sort((a, b) => String(a.pib).localeCompare(String(b.pib), 'uk'));
-  const rows = ppl.map(p => { const i = idkInfo(p.id), d = idkData(p.id); return { id: p.id, pib: p.pib, birth: i.birth || '', place: i.place || '', posada: i.posada || p.posada || '', dos: i.dos || '', q: [1, 2, 3, 4].map(q => d[idkKey(y, q)]), sum: idkYearSum(p.id, y) }; });
+  const rows = ppl.map(p => { const i = idkInfo(p.id), d = idkData(p.id); return { id: p.id, pib: p.pib, birth: p.birthDate || i.birth || '', place: i.place || '', posada: i.posada || p.posada || '', dos: i.dos || '', q: [1, 2, 3, 4].map(q => d[idkKey(y, q)]), sum: idkYearSum(p.id, y) }; });
   const fi = idkInfo(IDK_FON), fd = idkData(IDK_FON);
   return { rows, fon: { id: IDK_FON, dos: fi.dos || '', q: [1, 2, 3, 4].map(q => fd[idkKey(y, q)]), sum: idkYearSum(IDK_FON, y) } };
 }
@@ -1025,14 +1025,17 @@ ROUTES.idkinfo = pid => {
   const fon = pid === IDK_FON, p = fon ? { pib: 'ФОН (фоновий дозиметр)' } : get('Персонал', pid); if (!p) return notFound();
   const i = idkInfo(pid);
   const body = `<div class="note">${esc(p.pib)}${p.posada ? ' · ' + esc(p.posada) : ''}</div>` +
-    (fon ? '' : `<div class="grid2">${fInp('Дата народження', 'birth', i.birth || '', { type: 'date' })}${fInp('Посада в протоколі (якщо відрізняється)', 'posada', i.posada || '')}</div>` +
+    (fon ? '' : `<div class="grid2">${fInp('Дата народження', 'birth', p.birthDate || i.birth || '', { type: 'date', hint: 'зберігається в картці працівника' })}${fInp('Посада в протоколі (якщо відрізняється)', 'posada', i.posada || '')}</div>` +
       fInp('Місце проживання', 'place', i.place || '')) +
     fInp('Номер дозиметра', 'dos', i.dos || '');
   return page('ІДК · дані працівника', form('idkinfo', pid, body), '#/idk');
 };
 FORMS.idkinfo = async (d, pid) => {
   const m = idkInfoAll(); m[pid] = { birth: d.birth || '', place: (d.place || '').trim(), posada: (d.posada || '').trim(), dos: (d.dos || '').trim() };
-  await saveSetting('idkinfo', JSON.stringify(m)); UI.dirty = false; savedMsg('Збережено'); go('#/idk');
+  await saveSetting('idkinfo', JSON.stringify(m));
+  const p = get('Персонал', pid);
+  if (p && d.birth && p.birthDate !== d.birth) await save('Персонал', { ...p, birthDate: d.birth }); // дата народження — у картці працівника
+  UI.dirty = false; savedMsg('Збережено'); go('#/idk');
 };
 ROUTES.idkhdr = () => {
   if (!isLead()) return denied();
@@ -1084,7 +1087,7 @@ ROUTES.person = id => {
     ...(vis ? [] : [['Графік', p.schedule === '11' ? '11 год (07:00–19:00)' : '8 год (08:00–17:00)'],
       ['Водій', truthy(p.isDriver) ? 'так' : ''], ['Посвідчення водія', esc(p.driverLicense) + (p.licenseTo ? ' · ' + validity(p.licenseTo).text : '')],
       ['Допуск до авто', arr(p.carAccess).map(c => esc(carName(c))).join(', ')],
-      ['Працевлаштований', p.hireDate ? uaDate(p.hireDate) : ''], ['Стаж на підприємстві', esc(seniority(p.hireDate))],
+      ...(isLead() ? [['Дата народження', p.birthDate ? uaDate(p.birthDate) : '']] : []), ['Працевлаштований', p.hireDate ? uaDate(p.hireDate) : ''], ['Стаж на підприємстві', esc(seniority(p.hireDate))],
       ['Працює за фахом з', p.profSince ? uaDate(p.profSince) : ''], ['Стаж за професією', esc(seniority(p.profSince))]]),
     ['Примітка', esc(p.note)]
   ]) + (lead ? `<div class="row gap"><a class="btn ghost" href="#/personform/${esc(id)}">Редагувати</a><a class="btn ghost" href="#/invite/${esc(id)}">🔑 Запросити / змінити email і код</a></div><p class="small">Вхід у портал: ${loginBadge(p)}</p>` : '') + (p.role === 'відвідувач' ? '<p class="small mute">Відповідальний від замовника — не входить до персоналу лабораторії, має доступ лише на перегляд.</p>' : ''));
@@ -1130,6 +1133,7 @@ ROUTES.personform = (id = 'new', kind) => {
     // для відповідальних від замовника — лише ПІБ, посада, контакти, роль і примітка
     (vis0 ? fArea('Примітка', 'note', d.note, { rows: 2 }) : `
      ${fSel('Графік роботи', 'schedule', [['8', '8 год (08:00–17:00)'], ['11', '11 год (07:00–19:00)']], d.schedule)}
+     <div class="grid2">${fInp('Дата народження', 'birthDate', d.birthDate, { type: 'date', hint: 'для протоколу ІДК (рік народження)' })}</div>
      <div class="grid2">${fInp('Працевлаштований (дата прийняття на роботу)', 'hireDate', d.hireDate, { type: 'date' })}${fSel('Стать (для табеля)', 'sex', [['ч', 'чоловіча'], ['ж', 'жіноча']], d.sex || 'ч')}${fInp('Працює за фахом з', 'profSince', d.profSince, { type: 'date', hint: 'дата, з якої працює за професією' })}</div>
      ${fNum('Норма відпустки, днів', 'vacDays', d.vacDays, { ph: setting('vacDaysDefault', '24') })}
      <fieldset class="f"><legend>Відсутність (лікарняний, ЗСУ, навчання)</legend><div class="grid3">${fSel('Причина', 'absence', ABSENCES, d.absence, { none: '— на роботі —' })}${fInp('З', 'absenceFrom', d.absenceFrom, { type: 'date' })}${fInp('По', 'absenceTo', d.absenceTo, { type: 'date', hint: 'порожньо — до зміни' })}</div><small class="mute">Щорічні відпустки за графіком враховуються автоматично.</small></fieldset>
