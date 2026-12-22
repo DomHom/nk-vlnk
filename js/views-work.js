@@ -1059,7 +1059,7 @@ function pmmData(t) {
     const norms = [...new Set(by[gid].map(r => genNorm(g, r.date)).filter(Boolean))].map(n => String(n).replace('.', ','));
     const fuel = by[gid].map(r => r.genFuel).find(Boolean) || g.fuel || 'ДП';
     const prev = pmmPrevEnd(gid, t, from);
-    return { id: gid, name: g.name || '', invNo: g.invNo || '', fuel, normText: norms.join(' / '), rows, refuels, start: prev.end, prev,
+    return { id: gid, name: g.name || '', invNo: g.sapNo || g.invNo || '', serialNo: g.serialNo || g.invNo || '', fuel, normText: norms.join(' / '), rows, refuels, start: prev.end, prev,
       hours: num2(rows.reduce((a, w) => a + w.hours, 0)), used: num2(rows.reduce((a, w) => a + w.used, 0)), refuel: num2(refuels.reduce((a, w) => a + w.liters, 0)) };
   });
   // номер і дата акта та відомості — наступний день після останнього робочого дня на обʼєкті (за звітами, інакше — кінець завдання)
@@ -1119,7 +1119,7 @@ FORMS.pmm = async (d, id) => {
     taskId: t.id, from: x.from, to: x.to, docDate: x.docDate, orderNo: String(d.orderNo || '').trim(), orderDate: d.orderDate || '', email, download: dl,
     leader: x.leaderId ? nameSur(personName(x.leaderId)) : '', leaderShort: x.leaderId ? shortName(personName(x.leaderId)) : '', mvo: o.contact ? nameSur(o.contact) : '',
     object: { id: o.id, short: o.short || '', name: o.name || o.short || '', soOrder: o.soOrder || '', soSubOrder: o.soSubOrder || '' },
-    gens: x.gens.map(g => ({ id: g.id, name: g.name, invNo: g.invNo, fuel: g.fuel, normText: g.normText, start: g.start, used: g.used, rows: g.rows, refuels: g.refuels }))
+    gens: x.gens.map(g => ({ id: g.id, name: g.name, invNo: g.invNo, serialNo: g.serialNo, fuel: g.fuel, normText: g.normText, start: g.start, used: g.used, rows: g.rows, refuels: g.refuels }))
   };
   if (MODE === 'demo') {
     await save('СписанняПММ', { taskId: t.id, objectId: o.id, dateFrom: x.from, dateTo: x.to, gens: JSON.stringify(x.gens.map(g => ({ id: g.id, name: g.name, start: g.start, end: num2(g.start + g.refuel - g.used) }))), email, files: '[]', authorId: ME.personId || '', sentAt: Date.now() });

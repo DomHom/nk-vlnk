@@ -380,7 +380,7 @@ DOCS.tech = p => {
     const [gid, oid] = k.split('|'); const g = get('Генератори', gid) || {};
     const hrs = days.map(d => { const v = rs.filter(x => x.date === d).reduce((s, x) => s + num(x.genHours), 0); return v ? r2(v) : ''; });
     const tot = hrs.reduce((s, v) => s + num(v), 0);
-    genRows.push([genRows.length + 1, (g.name || '') + (g.invNo ? ' інв.' + g.invNo : ''), objShort(oid), ...hrs, hrs.filter(Boolean).length, r2(tot), '', r2(rs.reduce((s, x) => s + num(x.genHours) * genNorm(g, x.date), 0))]);
+    genRows.push([genRows.length + 1, (g.name || '') + (g.sapNo || g.invNo ? ' інв.' + (g.sapNo || g.invNo) : ''), objShort(oid), ...hrs, hrs.filter(Boolean).length, r2(tot), '', r2(rs.reduce((s, x) => s + num(x.genHours) * genNorm(g, x.date), 0))]);
   });
   r = line(ws, r, 'Електростанції (мотогодини)', C, { bold: true, align: 'left' });
   r = grid(ws, r, ['№', 'Електростанція', 'Обʼєкт', ...days.map(d => +d.slice(8)), 'Днів', 'Мотогод', '', 'Пальне, л'], genRows.length ? genRows : [['', 'немає даних', '', ...days.map(() => ''), '', '', '', '']], { left: [1, 2], size: 9, shade });
