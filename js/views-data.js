@@ -1019,7 +1019,9 @@ ROUTES.idk = () => {
   h += `<div class="row gap"><a class="btn primary" href="#/gen/idk">⬇ Експорт протоколу (.xlsx)</a>${lead ? '<a class="btn ghost" href="#/idkhdr">Реквізити протоколу</a>' : ''}</div>`;
   const cs = idkContracts(), cur = cs[0];
   const cItem = c => { const v = c.to ? validity(c.to) : null; return `<div class="item"><div class="row between"><b>Договір № ${esc(c.no || '—')}${c.date ? ' від ' + uaDate(c.date) : ''}</b>${v ? badge('дійсний ' + v.text, v.cls) : ''}</div>
-    <span>Виконавець: ${esc(c.by || '—')}</span>${c.note ? `<span class="small mute">${esc(c.note)}</span>` : ''}${lead ? `<a class="small" href="#/idkcontract/${esc(c.id)}">змінити</a>` : ''}</div>`; };
+    <span>Виконавець: ${esc(c.by || '—')}</span>${c.note ? `<span class="small mute">${esc(c.note)}</span>` : ''}
+    ${c.fileName ? `<span class="small ordername">📄 ${esc(c.fileName)}</span><div class="row gap order"><button type="button" class="btn small primary" data-act="idkcdl" data-id="${esc(c.id)}">⬇ Завантажити</button><a class="btn small ghost" href="#/idkcmail/${esc(c.id)}">✉ Надіслати</a>${navigator.canShare ? `<button type="button" class="btn small ghost" data-act="idkcshare" data-id="${esc(c.id)}">↗ Поділитися</button>` : ''}</div>` : '<span class="small mute">копію договору не додано</span>'}
+    ${lead ? `<a class="small" href="#/idkcontract/${esc(c.id)}">змінити${c.fileName ? '' : ' / додати копію'}</a>` : ''}</div>`; };
   h += card('Договір на надання послуг з ІДК', cur ? cItem(cur) + (cs.length > 1 ? `<details><summary class="small">Попередні договори · ${cs.length - 1}</summary>${cs.slice(1).map(cItem).join('')}</details>` : '') : empty('Договір не внесено'),
     lead ? '<a class="small" href="#/idkcontract/new">+ додати договір</a>' : '');
   return page('ІДК — протокол', h, '#/staff');
@@ -1033,14 +1035,75 @@ ROUTES.idkcontract = (id = 'new') => {
   const body = `<div class="grid2">${fInp('Номер договору', 'no', d.no, { req: true })}${fInp('Дата договору', 'date', d.date, { type: 'date', req: true })}</div>` +
     fInp('Виконавець', 'by', d.by, { req: true, ph: 'організація, що проводить ІДК' }) +
     `<div class="grid2">${fInp('Діє до', 'to', d.to, { type: 'date' })}${fInp('Примітка', 'note', d.note, { ph: 'напр. предмет, сума, № ТЛД' })}</div>` +
+    `<label class="f"><span>Копія договору${d.fileName ? ' — замінити файл' : ''}</span><input type="file" name="file" accept="application/pdf,image/*"><small>${d.fileName ? '📄 ' + esc(d.fileName) + ' · ' : ''}PDF або фото до 15 МБ; потрібен інтернет</small></label>` +
     (src ? `<button type="button" class="btn small ghost" data-act="idkcontractdel" data-id="${esc(id)}">Видалити договір</button>` : '');
   return page('Договір на послуги ІДК', form('idkcontract', id, body), '#/idk');
 };
-FORMS.idkcontract = async (d, id) => {
+FORMS.idkcontract = async (d, id, f) => {
   if (!need(d, [['no', 'номер'], ['date', 'дата'], ['by', 'виконавець']])) return;
+  const src = idkContracts().find(c => c.id === id) || {};
+  const inp = f && f.querySelector('input[name=file]'), file = inp && inp.files[0];
+  let fl = { fileKey: src.fileKey || '', fileName: src.fileName || '', fileData: src.fileData || '' };
+  if (file) {
+    try {
+      const x = await readFileForUpload(file);
+      if (MODE === 'demo') fl = { fileKey: '', fileName: x.name, fileData: 'data:' + x.mime + ';base64,' + x.data };
+      else {
+        if (!navigator.onLine) return toast('Щоб додати копію договору, потрібен інтернет');
+        toast('Завантажую копію договору…');
+        const name = safeFile(`Договір ІДК № ${d.no} від ${uaDate(d.date)}`) + ((x.name.match(/\.[A-Za-z0-9]{2,5}$/) || [''])[0]);
+        const key = await cfPutGen(['Сформовані документи', 'Договори ІДК'], name, b64ToBytes(x.data), x.mime);
+        await IDB.putMany('files', [[key, { name, mime: x.mime, data: x.data }]]);
+        fl = { fileKey: key, fileName: name, fileData: '' };
+      }
+    } catch (e) { return toast('Копію не додано: ' + e.message); }
+  }
   const a = idkContracts().filter(c => c.id !== id);
-  a.push({ id: id !== 'new' ? id : uid(), no: d.no, date: d.date, by: d.by, to: d.to || '', note: d.note || '' });
+  a.push({ id: id !== 'new' ? id : uid(), no: d.no, date: d.date, by: d.by, to: d.to || '', note: d.note || '', ...fl });
   await saveSetting('idkcontracts', JSON.stringify(a)); UI.dirty = false; savedMsg('Договір збережено'); go('#/idk');
+};
+/** Копія договору ІДК: {name, mime, data}. */
+async function idkContractFile(c) {
+  if (c.fileData) { const [head, data] = c.fileData.split(','); return { name: c.fileName || 'Договір', mime: head.slice(5).replace(';base64', ''), data }; }
+  if (!c.fileKey) throw new Error('Копію договору не додано');
+  const hit = await IDB.get('files', c.fileKey); if (hit) return hit;
+  if (!navigator.onLine) throw new Error('Файл ще не збережено на пристрої, а інтернету немає');
+  const r = await cfKeyFetch(c.fileKey), f = { name: c.fileName || r.name, mime: r.mime, data: bytesToB64(r.buf) };
+  try { await IDB.putMany('files', [[c.fileKey, f]]); } catch (e) { /* кеш не обовʼязковий */ }
+  return f;
+}
+ACTS.idkcdl = async d => {
+  try { toast('Готую файл…'); const f = await idkContractFile(idkContracts().find(c => c.id === d.id) || {}); const r = await saveFile(f.name, fileToBlob(f)); toast(r === 'declined' ? 'Збереження скасовано' : 'Завантажено: ' + f.name); }
+  catch (e) { toast('Не вдалося: ' + e.message); }
+};
+ACTS.idkcshare = async d => {
+  try {
+    const f = await idkContractFile(idkContracts().find(c => c.id === d.id) || {});
+    const file = new File([fileToBlob(f)], f.name, { type: f.mime });
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) return toast('Цей пристрій не підтримує надсилання файлів — скористайтеся «Завантажити»');
+    await navigator.share({ files: [file], title: f.name });
+  } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+};
+ROUTES.idkcmail = id => {
+  if (isVisitor()) return denied();
+  const c = idkContracts().find(x => x.id === id); if (!c) return notFound();
+  const me = get('Персонал', ME.personId) || {};
+  let h = card('Договір на послуги ІДК', kv([['Договір', '№ ' + esc(c.no || '') + (c.date ? ' від ' + uaDate(c.date) : '')], ['Виконавець', esc(c.by || '')], ['Файл', esc(c.fileName || '—')]]));
+  h += card('Надіслати', form('idkcmail', id, emailField('Email, на який надіслати', (UI.draft['idkcmail:' + id] || {}).email || me.email || ME.email || '') + '<p class="small mute">Копію договору буде надіслано вкладенням.</p>', { submit: '✉ Надіслати' }));
+  return page('Надіслати договір', h, '#/idk');
+};
+FORMS.idkcmail = async (d, id) => {
+  const c = idkContracts().find(x => x.id === id); if (!c) return;
+  const email = normEmails(d.email);
+  if (!email) return toast('Вкажіть коректний email (кілька адрес — через кому)');
+  const subj = `Договір на надання послуг з ІДК № ${c.no || ''}${c.date ? ' від ' + uaDate(c.date) : ''}`;
+  if (MODE === 'demo') { UI.dirty = false; await ask(`ДЕМО: у робочій версії «${subj}» буде надіслано на ${email} вкладенням.`, 'Зрозуміло', 'Закрити'); return go('#/idk'); }
+  if (!c.fileKey) return toast('Копію договору не додано');
+  if (!navigator.onLine) return toast('Потрібен інтернет');
+  toast('Надсилаю…');
+  const r = await api({ action: 'mailfiles', email, subject: subj, text: subj + (c.by ? '. Виконавець: ' + c.by : '') + '. Копія договору — у вкладенні.', files: [{ key: c.fileKey, name: c.fileName }] }, 120000).catch(x => ({ ok: false, error: x.message }));
+  if (!r.ok) return toast('Не надіслано: ' + r.error);
+  UI.dirty = false; savedMsg('Договір надіслано на ' + r.to); go('#/idk');
 };
 ACTS.idkcontractdel = async d => {
   if (!await ask('Видалити цей договір?', 'Видалити', 'Ні')) return;
