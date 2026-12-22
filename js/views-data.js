@@ -1017,7 +1017,34 @@ ROUTES.idk = () => {
     `<p class="small mute">«За рік» — сумарна річна доза без урахування фону. ${lead ? 'Натисніть на дозу, щоб внести або змінити її; ✎ — дані працівника для протоколу. ' : ''}Контрольний рівень — ${fmtN(lim)} мЗв/рік. До протоколу входять працівники категорії А (позначка в картці працівника, сертифікат RT або наявні записи ІДК).</p>` +
     (rows.some(r => r.sum > lim) ? `<p class="bad">⛔ Перевищено контрольний рівень: ${rows.filter(r => r.sum > lim).map(r => esc(shortName(r.pib))).join(', ')}</p>` : ''));
   h += `<div class="row gap"><a class="btn primary" href="#/gen/idk">⬇ Експорт протоколу (.xlsx)</a>${lead ? '<a class="btn ghost" href="#/idkhdr">Реквізити протоколу</a>' : ''}</div>`;
+  const cs = idkContracts(), cur = cs[0];
+  const cItem = c => { const v = c.to ? validity(c.to) : null; return `<div class="item"><div class="row between"><b>Договір № ${esc(c.no || '—')}${c.date ? ' від ' + uaDate(c.date) : ''}</b>${v ? badge('дійсний ' + v.text, v.cls) : ''}</div>
+    <span>Виконавець: ${esc(c.by || '—')}</span>${c.note ? `<span class="small mute">${esc(c.note)}</span>` : ''}${lead ? `<a class="small" href="#/idkcontract/${esc(c.id)}">змінити</a>` : ''}</div>`; };
+  h += card('Договір на надання послуг з ІДК', cur ? cItem(cur) + (cs.length > 1 ? `<details><summary class="small">Попередні договори · ${cs.length - 1}</summary>${cs.slice(1).map(cItem).join('')}</details>` : '') : empty('Договір не внесено'),
+    lead ? '<a class="small" href="#/idkcontract/new">+ додати договір</a>' : '');
   return page('ІДК — протокол', h, '#/staff');
+};
+// ── договори на надання послуг з ІДК (налаштування «idkcontracts»: найновіший — першим)
+function idkContracts() { let a = []; try { a = JSON.parse(setting('idkcontracts', '[]')) || []; } catch (e) { } return a.sort((x, y) => String(y.date || '').localeCompare(String(x.date || ''))); }
+ROUTES.idkcontract = (id = 'new') => {
+  if (!isLead()) return denied();
+  const src = id !== 'new' ? idkContracts().find(c => c.id === id) : null; if (id !== 'new' && !src) return notFound();
+  const d = src || { by: 'ДУ «Київський ОЦКПХ МОЗ»' };
+  const body = `<div class="grid2">${fInp('Номер договору', 'no', d.no, { req: true })}${fInp('Дата договору', 'date', d.date, { type: 'date', req: true })}</div>` +
+    fInp('Виконавець', 'by', d.by, { req: true, ph: 'організація, що проводить ІДК' }) +
+    `<div class="grid2">${fInp('Діє до', 'to', d.to, { type: 'date' })}${fInp('Примітка', 'note', d.note, { ph: 'напр. предмет, сума, № ТЛД' })}</div>` +
+    (src ? `<button type="button" class="btn small ghost" data-act="idkcontractdel" data-id="${esc(id)}">Видалити договір</button>` : '');
+  return page('Договір на послуги ІДК', form('idkcontract', id, body), '#/idk');
+};
+FORMS.idkcontract = async (d, id) => {
+  if (!need(d, [['no', 'номер'], ['date', 'дата'], ['by', 'виконавець']])) return;
+  const a = idkContracts().filter(c => c.id !== id);
+  a.push({ id: id !== 'new' ? id : uid(), no: d.no, date: d.date, by: d.by, to: d.to || '', note: d.note || '' });
+  await saveSetting('idkcontracts', JSON.stringify(a)); UI.dirty = false; savedMsg('Договір збережено'); go('#/idk');
+};
+ACTS.idkcontractdel = async d => {
+  if (!await ask('Видалити цей договір?', 'Видалити', 'Ні')) return;
+  await saveSetting('idkcontracts', JSON.stringify(idkContracts().filter(c => c.id !== d.id))); UI.dirty = false; savedMsg('Видалено'); go('#/idk');
 };
 ACTS.idkback = (d, el) => { UI.idkBack = true; go(el.getAttribute('href')); };
 ROUTES.idkinfo = pid => {
