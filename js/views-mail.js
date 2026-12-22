@@ -10,9 +10,9 @@ ROUTES.mailcfg = () => {
   const me = (get('Персонал', ME.personId) || {}).email || ME.email;
   let h = card('Стан', kv([
     ['Листи з порталу', c.configured ? '<span class="ok">налаштовано</span>' : '<span class="warn">не налаштовано</span>'],
-    ['Відправник', c.from ? esc((c.fromName ? c.fromName + ' ' : '') + '<' + c.from + '>') : '—'],
+    ['Відправник', c.from ? esc((c.fromName ? c.fromName + ' ' : '') + '<' + c.from + '>') : (c.via ? esc(c.via) : '—')],
     ['Ключ API', c.hasKey ? 'збережено на сервері' : '—']
-  ]) + (c.configured ? `<div class="row gap wrap"><button type="button" class="btn small ghost" data-act="mailtest">✉ Надіслати тестовий лист на ${esc(me)}</button></div>` : ''));
+  ]) + (c.configured ? `<div class="row gap wrap" style="align-items:flex-end"><label class="f" style="flex:1;min-width:220px"><span>Тестовий лист на адресу</span><input id="mailtestto" type="text" inputmode="email" value="${esc(me)}"></label><button type="button" class="btn small ghost" data-act="mailtest">✉ Надіслати тестовий лист</button></div>` : ''));
   h += card('Що надсилається', `<ul class="small">
     <li>«Табеля для замовника», «Списання ПММ», «Списання матеріалів» — на вказаний у формі email (вкладенням);</li>
     <li>повторне надсилання вже сформованих документів;</li>
@@ -48,6 +48,8 @@ FORMS.mailcfg = async d => {
 };
 ACTS.mailtest = async () => {
   toast('Надсилаю…');
-  const r = await api({ action: 'mailtest' }, 60000).catch(e => ({ ok: false, error: e.message }));
+  const to = String(($('#mailtestto') || {}).value || '').trim();
+  if (to && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)) return toast('Вкажіть коректний email');
+  const r = await api({ action: 'mailtest', email: to }, 60000).catch(e => ({ ok: false, error: e.message }));
   toast(r.ok ? 'Тестовий лист надіслано на ' + r.to : 'Не надіслано: ' + r.error);
 };
