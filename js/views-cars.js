@@ -144,7 +144,7 @@ ROUTES.cars = () => {
   h += card('Електрогенератори · ' + gens.length, gens.length ? gens.map(g => {
     const st = genState(g.id, addDays(today(), 1), '', 0);
     return `<a class="item" href="#/gen/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
-      <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год', num(g.tankL) ? 'бак ' + fmtN3(num(g.tankL)) + ' л' : ''].filter(Boolean).join(' · ')}</span>
+      <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', num(g.powerKw) ? fmtN3(num(g.powerKw)) + ' кВт' : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год', num(g.tankL) ? 'бак ' + fmtN3(num(g.tankL)) + ' л' : ''].filter(Boolean).join(' · ')}</span>
       <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')} ${(o => badge('🛢 ' + ({ ok: 'масло ✓', warn: 'масло: скоро заміна', bad: 'масло: час замінити' }[o.cls] || 'масло не внесено'), o.cls))(genOilState(g))}${genOpenNotes(g.id).length ? ' ' + badge('⚠ проблем: ' + genOpenNotes(g.id).length, 'warn') : ''}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
       <span class="small mute">📍 ${esc(genPlace(g))}${g.eqId ? '' : ' · не повʼязано з обладнанням'}</span></a>`;
   }).join('') : empty('Генераторів немає'), lead ? `<a class="small" href="#/genform/new">+ додати</a>` : '');
@@ -166,6 +166,7 @@ ROUTES.gen = id => {
   const st = genState(g.id, addDays(today(), 1), '', 0);
   let h = card(esc(genTitle(g)) + (g.fuel ? ' ' + badge('⛽ ' + esc(g.fuel)) : ''), kv([
     ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Рік виготовлення', esc(g.year || '')], ['Номер SAP', esc(g.sapNo || '')],
+    ['Номінальна потужність', num(g.powerKw) ? fmtN3(num(g.powerKw)) + ' кВт' : ''], ['Двигун', [g.engine ? esc(g.engine) : '', num(g.engineCc) ? fmtN(num(g.engineCc)) + ' см³' : ''].filter(Boolean).join(', ')],
     ['Вид палива', g.fuel ? '<b>' + esc(g.fuel) + '</b>' : '<span class="mute">не вказано</span>'], ['Ємність паливного бака', num(g.tankL) ? fmtN3(num(g.tankL)) + ' л' : ''],
     ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)], ['Норму затверджено', genNormOrder(g)],
     ['Де знаходиться', esc(genPlace(g)) + (genEq(g) ? ` <a class="small" href="#/equipment/${esc(g.eqId)}">обладнання ›</a>` : '')],
@@ -359,6 +360,7 @@ ROUTES.genform = (id = 'new') => {
   const body = `<div class="grid2">${fInp('Марка', 'brand', d.brand, { req: true, ph: 'напр. Honda' })}${fInp('Модель', 'model', d.model != null ? d.model : (d.brand ? '' : d.name), { ph: 'напр. EU22i' })}</div>
     <div class="grid2">${fInp('Заводський №', 'serialNo', d.serialNo || d.invNo)}${fNum('Рік виготовлення', 'year', d.year, { step: 1, min: 1950, mode: 'numeric', ph: 'напр. 2021' })}</div>
     <div class="grid2">${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Вид палива', 'fuel', FUELS, d.fuel, { req: true })}</div>
+    <div class="grid3">${fNum('Номінальна потужність, кВт', 'powerKw', d.powerKw)}${fInp('Марка двигуна', 'engine', d.engine, { ph: 'напр. Honda GX390' })}${fNum('Обʼєм двигуна, см³', 'engineCc', d.engineCc, { step: 1 })}</div>
     ${fNum('Ємність паливного бака, л', 'tankL', d.tankL)}
     <fieldset class="f"><legend>Норма витрат палива</legend><div class="grid2">${fNum('Літня норма, л/год', 'normLh', d.normLh)}${fNum('Зимова норма, л/год', 'normLhW', d.normLhW)}</div>
       <small class="mute">Порожня зимова норма — застосовується літня.</small>
