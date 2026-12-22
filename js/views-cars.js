@@ -30,6 +30,21 @@ function carToState(c) {
   return { cls, text: parts.length ? 'наступне ТО ' + parts.join(', ') : 'наступне ТО не вказано' };
 }
 const carOpenNotes = cid => carEvents(cid, 'зауваження').filter(e => !truthy(e.resolved));
+/** Аптечка і два вогнегасники: [ключ наявності, ключ терміну придатності, назва]. */
+const CAR_SAFE = [['aidHas', 'aidTo', 'Аптечка'], ['ext1Has', 'ext1To', 'Вогнегасник № 1'], ['ext2Has', 'ext2To', 'Вогнегасник № 2']];
+/** Стан одного засобу: {cls, text}. */
+function carSafeState(c, [h, t]) {
+  if (!truthy(c.safeSet)) return { cls: 'mute', text: 'не внесено' };
+  if (!truthy(c[h])) return { cls: 'bad', text: 'відсутній' };
+  return c[t] ? validity(c[t]) : { cls: 'warn', text: 'термін не вказано' };
+}
+/** Загальний стан аптечки й вогнегасників для списку. */
+function carSafeSum(c) {
+  if (!truthy(c.safeSet)) return { cls: 'mute', text: 'аптечка й вогнегасники не внесено' };
+  const st = CAR_SAFE.map(x => carSafeState(c, x)), cls = st.some(x => x.cls === 'bad') ? 'bad' : st.some(x => x.cls === 'warn') ? 'warn' : 'ok';
+  const have = CAR_SAFE.filter(([h]) => truthy(c[h])).length;
+  return { cls, text: cls === 'ok' ? 'аптечка й вогнегасники ✓' : `аптечка/вогнегасники: ${have} з 3${st.some(x => x.cls === 'bad' && x.text !== 'відсутній') ? ', є прострочені' : ''}` };
+}
 /** Попередження для головної (керівнику). */
 function carAlerts() {
   const out = [];
@@ -39,6 +54,7 @@ function carAlerts() {
       if (!c[k]) continue; const v = validity(c[k]);
       if (v.cls !== 'ok' && daysBetween(today(), c[k]) <= 30) out.push({ cls: v.cls, href: '#/car/' + c.id, text: `${l}: ${n} — ${v.text}` });
     }
+    for (const x of CAR_SAFE) { const v = carSafeState(c, x); if (v.cls === 'bad' || (v.cls === 'warn' && c[x[1]] && daysBetween(today(), c[x[1]]) <= 30)) out.push({ cls: v.cls, href: '#/car/' + c.id, text: `${x[2]}: ${n} — ${v.text}` }); }
     const s = carToState(c); if (s.cls === 'bad' || s.cls === 'warn') out.push({ cls: s.cls, href: '#/car/' + c.id, text: `ТО: ${n} — ${esc(s.text)}` });
     const o = carOpenNotes(c.id).length; if (o) out.push({ cls: 'warn', href: '#/car/' + c.id, text: `Зауваження до авто ${n}: ${o}` });
   }
@@ -87,13 +103,13 @@ ROUTES.cars = () => {
   let h = card('Автомобілі · ' + list.length, list.length ? list.map(c => {
     const ins = validity(c.insTo), otk = validity(c.otkTo), to = carToState(c), no = carOpenNotes(c.id).length;
     return `<a class="item" href="#/car/${esc(c.id)}"><div class="row between"><b>${esc(c.name)} ${esc(c.plate || '')}</b>${c.status ? badge(esc(c.status)) : ''}</div>
-      <span class="small">${badge('Страховка ' + ins.text, ins.cls)} ${badge('ОТК ' + otk.text, otk.cls)} ${badge(to.text, to.cls)}${no ? ' ' + badge('⚠ зауважень: ' + no, 'warn') : ''}</span>
-      <span class="small mute">${c.sapNo ? 'SAP № ' + esc(c.sapNo) + ' · ' : ''}норма ${nv(nowW && num(c.norm100W) ? c.norm100W : c.norm100)} л/100 км · ${docMark(c, 'act', 'норма витрат')}</span></a>`;
+      <span class="small">${badge('Страховка ' + ins.text, ins.cls)} ${badge('ОТК ' + otk.text, otk.cls)} ${badge(to.text, to.cls)}${no ? ' ' + badge('⚠ зауважень: ' + no, 'warn') : ''} ${(x => badge(x.text, x.cls))(carSafeSum(c))}</span>
+      <span class="small mute">${c.year ? esc(c.year) + ' р. в. · ' : ''}${c.sapNo ? 'SAP № ' + esc(c.sapNo) + ' · ' : ''}норма ${nv(nowW && num(c.norm100W) ? c.norm100W : c.norm100)} л/100 км · ${docMark(c, 'act', 'норма витрат')}</span></a>`;
   }).join('') : empty('Автомобілів немає'), lead ? `<a class="small" href="#/carform/new">+ додати</a>` : '');
   h += card('Електрогенератори · ' + gens.length, gens.length ? gens.map(g => {
     const st = genState(g.id, addDays(today(), 1), '', 0);
     return `<a class="item" href="#/gen/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
-      <span class="small">${[g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год'].filter(Boolean).join(' · ')}</span>
+      <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год'].filter(Boolean).join(' · ')}</span>
       <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
       <span class="small mute">${g.carId ? 'в авто ' + esc(carName(g.carId)) : 'не закріплений за авто'}</span></a>`;
   }).join('') : empty('Генераторів немає'), lead ? `<a class="small" href="#/genform/new">+ додати</a>` : '');
@@ -114,7 +130,7 @@ ROUTES.gen = id => {
   const lead = isLead(), nv = v => num(v) ? fmtN3(num(v)) + ' л/год' : '';
   const st = genState(g.id, addDays(today(), 1), '', 0);
   let h = card(esc(genTitle(g)), kv([
-    ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Номер SAP', esc(g.sapNo || '')],
+    ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Рік виготовлення', esc(g.year || '')], ['Номер SAP', esc(g.sapNo || '')],
     ['Пальне', esc(g.fuel || '')], ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)],
     ['Закріплений за авто', g.carId ? esc(carName(g.carId)) : ''],
     ['Мотогодини', st ? fmtN(st.moto) + (g.resetDate ? ` <span class="small mute">(відлік після ${uaDate(g.resetDate)})</span>` : '') : ''], ['Пального в баку', st ? fmtN3(st.bal) + ' л' : ''],
@@ -131,7 +147,7 @@ ROUTES.car = id => {
   const ins = validity(c.insTo), otk = validity(c.otkTo), to = carToState(c), odo = carOdo(c);
   const pend = DB.upTasks.has(c.id), has = !!(c.file || c.fileId) || pend;
   let h = card(esc(c.name) + ' ' + esc(c.plate || ''), kv([
-    ['Держ. номер', esc(c.plate || '')], ['SAP-номер', esc(c.sapNo || '')], ['Пальне', esc(c.fuel || '')], ['Стан', esc(c.status || '')],
+    ['Держ. номер', esc(c.plate || '')], ['Рік виготовлення', esc(c.year || '')], ['SAP-номер', esc(c.sapNo || '')], ['Пальне', esc(c.fuel || '')], ['Стан', esc(c.status || '')],
     ['Орієнтовний пробіг', odo == null ? '' : '~' + fmtN(odo) + ' км'], ['Примітка', esc(c.note || '')]
   ]) + (lead ? `<a class="btn small ghost" href="#/carform/${esc(c.id)}">✏️ Редагувати дані</a>` : ''));
   h += card('Свідоцтво про реєстрацію (техпаспорт)', kv([['Серія', esc(c.regSeries || '')], ['Номер', esc(c.regNo || '')]]) +
@@ -140,6 +156,8 @@ ROUTES.car = id => {
      ${lead ? `<label class="btn small ${has ? 'ghost' : 'primary'} upl">${has ? 'Замінити скан' : '⬆ Додати скан'}<input type="file" accept="application/pdf,image/*" data-carup="${esc(c.id)}"></label>` : ''}</div>`);
   h += card('Страховка (поліс ОСЦПВ)', kv([['Номер поліса', esc(c.insNo || '')], ['Дійсна до', c.insTo ? badge(ins.text, ins.cls) : ''], ['Хто оформив', esc(c.insBy || '')]]) || empty('Не внесено'));
   h += card('ОТК (обовʼязковий технічний контроль)', kv([['Номер протоколу / талона', esc(c.otkNo || '')], ['Дійсний до', c.otkTo ? badge(otk.text, otk.cls) : ''], ['Хто провів', esc(c.otkBy || '')]]) || empty('Не внесено'));
+  h += card('Аптечка та вогнегасники', kv(CAR_SAFE.map(x => { const v = carSafeState(c, x); return [x[2], !truthy(c.safeSet) ? badge('не внесено', 'mute') : truthy(c[x[0]]) ? badge('є', 'ok') + ' ' + (c[x[1]] ? badge('придатний ' + v.text, v.cls) : badge(v.text, v.cls)) : badge('відсутній', 'bad')]; })) +
+    (lead ? `<a class="btn small ghost" href="#/carform/${esc(c.id)}">✏️ Змінити</a>` : ''));
   const nv = v => num(v) ? fmtN3(num(v)) : '';
   h += card('Норми витрат палива', kv([['Літня, л/100 км', nv(c.norm100)], ['Зимова, л/100 км', nv(c.norm100W)], ['Важкі дорожні умови (літо / зима), л/100 км', [nv(c.normHeavy), nv(c.normHeavyW)].filter(Boolean).join(' / ')], ['Автономний обігрівач, л/год', nv(c.heaterLh)]]) +
     slotDocBlock('Авто', c, 'act', 'Копія норм витрат палива'));
@@ -177,7 +195,8 @@ ROUTES.carform = (id = 'new') => {
   if (!isLead()) return denied();
   const src = id !== 'new' ? get('Авто', id) : null; const d = src || { fuel: 'ДП', status: 'в роботі' };
   const body = fInp('Марка / назва', 'name', d.name, { req: true }) +
-    `<div class="grid3">${fInp('Держ. номер', 'plate', d.plate)}${fInp('SAP-номер', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div>
+    `<div class="grid2">${fInp('Держ. номер', 'plate', d.plate)}${fNum('Рік виготовлення', 'year', d.year, { step: 1, min: 1950, mode: 'numeric', ph: 'напр. 2019' })}</div>
+    <div class="grid2">${fInp('SAP-номер', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div>
     <fieldset class="f"><legend>Свідоцтво про реєстрацію (техпаспорт)</legend>
       <div class="grid2">${fInp('Серія', 'regSeries', d.regSeries, { ph: 'напр. CXI' })}${fInp('Номер', 'regNo', d.regNo)}</div>
       <label class="f"><span>Скан техпаспорта${src && src.fileName ? ' — замінити файл' : ''}</span><input type="file" name="file" accept="application/pdf,image/*"><small>${src && src.fileName ? '📄 ' + esc(src.fileName) + ' · ' : ''}PDF або фото</small></label></fieldset>
@@ -185,6 +204,9 @@ ROUTES.carform = (id = 'new') => {
       <div class="grid3">${fInp('Номер поліса', 'insNo', d.insNo)}${fInp('Дійсна до', 'insTo', d.insTo, { type: 'date' })}${fInp('Хто оформив', 'insBy', d.insBy, { ph: 'страхова компанія / працівник' })}</div></fieldset>
     <fieldset class="f"><legend>ОТК (техогляд)</legend>
       <div class="grid3">${fInp('Номер протоколу / талона', 'otkNo', d.otkNo)}${fInp('Дійсний до', 'otkTo', d.otkTo, { type: 'date' })}${fInp('Хто провів', 'otkBy', d.otkBy, { ph: 'суб’єкт перевірки' })}</div></fieldset>
+    <fieldset class="f"><legend>Аптечка та вогнегасники</legend>
+      ${CAR_SAFE.map(([h, t, l]) => `<div class="grid2">${fChk(l + ' — є в наявності', h, d[h])}${fInp('Термін придатності — до', t, d[t], { type: 'date' })}</div>`).join('')}
+      <small class="mute">Нагадування на головній — за 30 днів до кінця терміну та якщо засіб відсутній.</small></fieldset>
     <fieldset class="f"><legend>Пробіг на початок обліку</legend>
       <div class="grid2">${fNum('Показник одометра, км', 'odoStart', d.odoStart)}${fInp('На дату', 'odoDate', d.odoDate, { type: 'date' })}</div>
       <small class="mute">Потрібно, лише поки немає записів про ТО: далі пробіг рахується від останнього ТО + км зі щоденних звітів.</small></fieldset>
@@ -200,7 +222,7 @@ ROUTES.carform = (id = 'new') => {
 FORMS.car = async (d, id, f) => {
   if (!need(d, [['name', 'назва']])) return;
   const inp = f && f.querySelector('input[name=file]'); const file = inp && inp.files[0]; delete d.file; delete d.normfile;
-  const row = await save('Авто', { ...(get('Авто', id) || {}), ...d, id: id !== 'new' ? id : undefined });
+  const row = await save('Авто', { ...(get('Авто', id) || {}), ...d, safeSet: true, id: id !== 'new' ? id : undefined });
   if (file) { try { await queueRowFile('Авто', row.id, file); } catch (e) { toast('Скан не додано: ' + e.message); } }
   await formSlotFiles(f, 'Авто', row.id, [['normfile', 'act']]);
   UI.dirty = false; savedMsg('Збережено');
@@ -263,7 +285,8 @@ ROUTES.genform = (id = 'new') => {
   if (!isLead()) return denied();
   const src = id !== 'new' ? get('Генератори', id) : null; const d = src || { fuel: 'А-95' };
   const body = `<div class="grid2">${fInp('Марка', 'brand', d.brand, { req: true, ph: 'напр. Honda' })}${fInp('Модель', 'model', d.model != null ? d.model : (d.brand ? '' : d.name), { ph: 'напр. EU22i' })}</div>
-    <div class="grid3">${fInp('Заводський №', 'serialNo', d.serialNo || d.invNo)}${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div>
+    <div class="grid2">${fInp('Заводський №', 'serialNo', d.serialNo || d.invNo)}${fNum('Рік виготовлення', 'year', d.year, { step: 1, min: 1950, mode: 'numeric', ph: 'напр. 2021' })}</div>
+    <div class="grid2">${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div>
     <fieldset class="f"><legend>Норма витрат палива</legend><div class="grid2">${fNum('Літня норма, л/год', 'normLh', d.normLh)}${fNum('Зимова норма, л/год', 'normLhW', d.normLhW)}</div>
       <small class="mute">Порожня зимова норма — застосовується літня.</small>
       ${slotInput('normfile', 'Копія норми витрат палива', src, 'act')}</fieldset>
