@@ -3,6 +3,8 @@
 'use strict';
 
 FILE_KIND['Авто'] = 'carfile'; KIND_TBL.carfile = 'Авто'; KIND_ACT.carfile = 'uploadcar';
+/** «наказ № 15 від 01.03.2026» — чим затверджено норму витрат генератора. */
+function genNormOrder(g) { return g.normOrderNo || g.normOrderDate ? 'наказ' + (g.normOrderNo ? ' № ' + esc(g.normOrderNo) : '') + (g.normOrderDate ? ' від ' + uaDate(g.normOrderDate) : '') : ''; }
 function genTitle(g) { return [g.brand, g.model].filter(Boolean).join(' ') || g.name || 'Електрогенератор'; }
 const CAR_EV = 'ОбслуговуванняАвто'; // записи ТО (kind: 'то') і зауваження (kind: 'зауваження')
 const carEvents = (cid, kind) => all(CAR_EV).filter(e => e.carId === cid && (!kind || e.kind === kind))
@@ -142,7 +144,7 @@ ROUTES.cars = () => {
   h += card('Електрогенератори · ' + gens.length, gens.length ? gens.map(g => {
     const st = genState(g.id, addDays(today(), 1), '', 0);
     return `<a class="item" href="#/gen/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
-      <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год'].filter(Boolean).join(' · ')}</span>
+      <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год', num(g.tankL) ? 'бак ' + fmtN3(num(g.tankL)) + ' л' : ''].filter(Boolean).join(' · ')}</span>
       <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')} ${(o => badge('🛢 ' + ({ ok: 'масло ✓', warn: 'масло: скоро заміна', bad: 'масло: час замінити' }[o.cls] || 'масло не внесено'), o.cls))(genOilState(g))}${genOpenNotes(g.id).length ? ' ' + badge('⚠ проблем: ' + genOpenNotes(g.id).length, 'warn') : ''}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
       <span class="small mute">📍 ${esc(genPlace(g))}${g.eqId ? '' : ' · не повʼязано з обладнанням'}</span></a>`;
   }).join('') : empty('Генераторів немає'), lead ? `<a class="small" href="#/genform/new">+ додати</a>` : '');
@@ -164,13 +166,14 @@ ROUTES.gen = id => {
   const st = genState(g.id, addDays(today(), 1), '', 0);
   let h = card(esc(genTitle(g)) + (g.fuel ? ' ' + badge('⛽ ' + esc(g.fuel)) : ''), kv([
     ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Рік виготовлення', esc(g.year || '')], ['Номер SAP', esc(g.sapNo || '')],
-    ['Вид палива', g.fuel ? '<b>' + esc(g.fuel) + '</b>' : '<span class="mute">не вказано</span>'], ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)],
+    ['Вид палива', g.fuel ? '<b>' + esc(g.fuel) + '</b>' : '<span class="mute">не вказано</span>'], ['Ємність паливного бака', num(g.tankL) ? fmtN3(num(g.tankL)) + ' л' : ''],
+    ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)], ['Норму затверджено', genNormOrder(g)],
     ['Де знаходиться', esc(genPlace(g)) + (genEq(g) ? ` <a class="small" href="#/equipment/${esc(g.eqId)}">обладнання ›</a>` : '')],
     ['Мотогодини', st ? fmtN(st.moto) + (g.resetDate ? ` <span class="small mute">(відлік після ${uaDate(g.resetDate)})</span>` : '') : ''], ['Пального в баку', st ? fmtN3(st.bal) + ' л' : ''],
     ['Примітка', esc(g.note || '')]
   ]) + (lead ? `<a class="btn small ghost" href="#/genform/${esc(g.id)}">✏️ Редагувати дані</a>` : ''));
   if (!genEq(g) && lead) h += `<p class="small warn">Генератор не повʼязано із записом на сторінці «Обладнання» — оберіть запис у формі редагування, щоб закріплення синхронізувалось.</p>`;
-  h += card('Документи', slotDocBlock('Генератори', g, 'pass', 'Паспорт генератора') + slotDocBlock('Генератори', g, 'act', 'Норма витрат палива'));
+  h += card('Документи', slotDocBlock('Генератори', g, 'pass', 'Паспорт генератора') + slotDocBlock('Генератори', g, 'act', 'Норма витрат палива' + (genNormOrder(g) ? ` <span class="small mute">(${genNormOrder(g)})</span>` : '')));
   const oils = genEvents(g.id, 'масло'), os = genOilState(g);
   h += card('Заміна масла', `<p class="small ${os.cls}"><b>${esc(os.text)}</b></p>` + (oils.length ? oils.map(e => `<div class="item"><div class="row between"><b>${uaDate(e.date)} · ${num(e.moto) ? fmtN(num(e.moto)) + ' мотогод' : 'мотогодини не вказано'}</b>${lead ? `<a class="small" href="#/genoil/${esc(g.id)}/${esc(e.id)}">змінити</a>` : ''}</div>
       <span class="small mute">${[e.oil ? esc(e.oil) : '', e.nextMoto ? 'наступна на ' + fmtN(num(e.nextMoto)) + ' мотогод' : '', e.nextDate ? 'або до ' + uaDate(e.nextDate) : '', e.by ? 'вніс ' + esc(e.by) : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : empty('Записів про заміну масла ще немає')),
@@ -356,8 +359,10 @@ ROUTES.genform = (id = 'new') => {
   const body = `<div class="grid2">${fInp('Марка', 'brand', d.brand, { req: true, ph: 'напр. Honda' })}${fInp('Модель', 'model', d.model != null ? d.model : (d.brand ? '' : d.name), { ph: 'напр. EU22i' })}</div>
     <div class="grid2">${fInp('Заводський №', 'serialNo', d.serialNo || d.invNo)}${fNum('Рік виготовлення', 'year', d.year, { step: 1, min: 1950, mode: 'numeric', ph: 'напр. 2021' })}</div>
     <div class="grid2">${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Вид палива', 'fuel', FUELS, d.fuel, { req: true })}</div>
+    ${fNum('Ємність паливного бака, л', 'tankL', d.tankL)}
     <fieldset class="f"><legend>Норма витрат палива</legend><div class="grid2">${fNum('Літня норма, л/год', 'normLh', d.normLh)}${fNum('Зимова норма, л/год', 'normLhW', d.normLhW)}</div>
       <small class="mute">Порожня зимова норма — застосовується літня.</small>
+      <div class="grid2">${fInp('Наказ про затвердження норми, №', 'normOrderNo', d.normOrderNo)}${fInp('Дата наказу', 'normOrderDate', d.normOrderDate, { type: 'date' })}</div>
       ${slotInput('normfile', 'Копія норми витрат палива', src, 'act')}</fieldset>
     <fieldset class="f"><legend>Паспорт</legend>${slotInput('passfile', 'Копія паспорта генератора', src, 'pass')}</fieldset>
     <fieldset class="f"><legend>Закріплення (спільне зі сторінкою «Обладнання»)</legend>

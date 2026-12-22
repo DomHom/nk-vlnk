@@ -25,7 +25,7 @@ const TPL_STD = [
   { code: 'pmm_act', group: 'Списання ПММ', title: 'Акт на списання ПММ', ext: 'docx',
     fields: 'docNo, docDateWords, genName, invNo (SAP), serialNo (зав. №), objectName, soOrder, soSubOrder, from, to, fuel (ДП / А-95), fuelFull, usedText, usedWords, mvo, leader' },
   { code: 'pmm_sheet', group: 'Списання ПММ', title: 'Відомість використання ПММ електростанції', ext: 'xlsx',
-    fields: 'year, docNo, docDateWords, genName, invNo (SAP), serialNo (зав. №), norm, orderNo, orderDate, fuel (ДП / А-95), fuelFull (дизельне паливо / бензин А-95), hoursTotal, start, used, refuel, end, customerResp (відповідальний від замовника), mvo, leader; списки ref (заправка): n, date, liters, oil, person; use (витрати): n, date, place, hours, liters, oil, person' },
+    fields: 'year, docNo, docDateWords, genName, invNo (SAP), serialNo (зав. №, у стандартній відомості не виводиться), norm, orderNo, orderDate, fuel (ДП / А-95), fuelFull (дизельне паливо / бензин А-95), hoursTotal, start, used, refuel, end, customerResp (відповідальний від замовника), mvo, leader; списки ref (заправка): n, date, liters, oil, person; use (витрати): n, date, place, hours, liters, oil, person' },
   { code: 'mat_film', group: 'Списання матеріалів', title: 'Вимога на рентгенплівку', ext: 'docx',
     fields: 'docDateWords, recipient, recipientPos, recipientName, recipientGen, objectName, film, icpToro' },
   { code: 'mat_chem', group: 'Списання матеріалів', title: 'Вимога на реактиви (проявник, фіксаж)', ext: 'docx',
