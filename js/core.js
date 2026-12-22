@@ -4,12 +4,13 @@ const APP_NAME = (window.VLNK_CONFIG && window.VLNK_CONFIG.appName) || 'Порт
 if (document.title !== APP_NAME) document.title = APP_NAME;
 'use strict';
 
-const VER = '1.9.65';
+const VER = '1.9.66';
 /** Мінімальна версія серверного коду (Code.gs), з якою працює цей застосунок. */
 const NEED_API = '1.9.0';
 const CORP_RE = /@([a-z0-9-]+\.)*tsoua\.com$/i; // корпоративні адреси
 /** Що нового — показується один раз після оновлення (коротко, для працівників). */
 const CHANGES = {
+  '1.9.66': ['Автомобілі та генератори: картки електрогенераторів (марка, модель, зав. №, номер SAP, норма витрат палива, копії паспорта й норми); у картці авто — копія норм витрат палива; вкладку «Норми палива й генератори» обʼєднано з «Автомобілі»'],
   '1.9.65': ['Пошта: тестовий лист можна надіслати на будь-яку адресу; адреса відправника зберігається без приписок'],
   '1.9.64': ['Дні народження: привітання на головній (у день народження — усім працівникам, імениннику — особисте з конфеті), картка «Найближчі дні народження», нагадування керівнику за 3 дні; push о 8:00; у картці — «Не показувати день народження колегам». Рік і вік не показуються'],
   '1.9.63': ['Персонал: поле «Дата народження» в картці працівника; протокол ІДК — стовпець «Рік народження» заповнюється з картки (рік)'],
@@ -836,6 +837,32 @@ async function getActFile(m) {
   await IDB.putMany('files', [[res.fileId, f]]); DB.cachedFiles.add(res.fileId);
   return f;
 }
+// ───────── файли в додаткових слотах рядка (паспорт, норма витрат) — через дію importfile (лише керівник) ─────────
+const SLOT_F = { file: ['file', 'fileName', 'fileId'], pass: ['passFile', 'passFileName', 'passFileId'], act: ['actFile', 'actFileName', 'actFileId'] };
+const slotPend = (slot, id) => DB.upTasks.has(slot === 'file' ? id : slot + ':' + id) || DB.upTasks.has('slot:' + slot + ':' + id);
+async function queueSlotFile(table, id, slot, file) {
+  const f = await readFileForUpload(file), [fUrl, fName] = SLOT_F[slot], p = get(table, id) || { id };
+  if (MODE === 'demo') { await save(table, { ...p, [fUrl]: 'data:' + f.mime + ';base64,' + f.data, [fName]: f.name }); return 'saved'; }
+  await save(table, { ...p, [fName]: f.name }); // нова назва на сервері — разом із рядком
+  const key = 'local-' + slot + '-' + id;
+  await IDB.putMany('files', [[key, f]]); DB.cachedFiles.add(key);
+  await IDB.putMany('uploads', [[undefined, { kind: 'slotfile', t: table, slot, taskId: id, ...f, at: Date.now() }]]);
+  DB.upTasks.add('slot:' + slot + ':' + id);
+  syncSoon();
+  return 'queued';
+}
+async function getSlotFile(table, p, slot) {
+  const [fUrl, fName, fId] = SLOT_F[slot];
+  if (String(p[fUrl] || '').startsWith('data:')) { const [head, data] = p[fUrl].split(','); return { name: p[fName] || 'Файл', mime: head.slice(5).replace(';base64', ''), data }; }
+  for (const k of [p[fId], 'local-' + slot + '-' + p.id]) { const hit = k ? await IDB.get('files', k) : null; if (hit) return hit; }
+  if (!p[fId]) throw new Error('Файл ще не відправлено на сервер');
+  if (!navigator.onLine) throw new Error('Файл ще не збережено на телефоні, а інтернету немає');
+  const res = await api({ action: 'getfile', table, id: p.id, ...(slot !== 'file' ? { slot } : {}) }, 120000);
+  if (!res.ok) throw new Error(res.error);
+  const f = { name: res.name || p[fName], mime: res.mime, data: res.data };
+  await IDB.putMany('files', [[res.fileId, f]]); DB.cachedFiles.add(res.fileId);
+  return f;
+}
 const queueProto = (id, file) => queueRowFile('Протоколи', id, file);
 const getProtoFile = p => getRowFile('Протоколи', p);
 
@@ -859,6 +886,21 @@ async function sendUploads() {
         if (res.error === 'NOROW' || res.error === 'NOFILE') break; // протокол ще не дійшов на сервер — спробуємо пізніше
         await IDB.delMany('uploads', [up.keys[i]]);
         toast(res.ok ? ({ maildoc: 'Документ', mailcert: 'Сертифікат' }[u.kind] || 'Протокол') + ' надіслано на ' + res.to : 'Лист не надіслано: ' + res.error);
+      } catch (e) { break; }
+      continue;
+    }
+    if (u.kind === 'slotfile') {
+      try {
+        const res = await api({ action: 'importfile', t: u.t, id: u.taskId, slot: u.slot, name: u.name, mime: u.mime, data: u.data }, 180000);
+        if (res.ok) {
+          if (res.row) await applyLocal(u.t, res.row);
+          await IDB.putMany('files', [[res.key, { name: u.name, mime: u.mime, data: u.data }]]);
+          await IDB.delMany('uploads', [up.keys[i]]);
+          toast('Файл завантажено: ' + u.name);
+        } else if (res.error !== 'NOROW') {
+          await IDB.delMany('uploads', [up.keys[i]]);
+          toast('Файл не завантажено: ' + res.error);
+        }
       } catch (e) { break; }
       continue;
     }
@@ -899,7 +941,7 @@ async function sendUploads() {
 async function refreshQueue() {
   const v = (await IDB.getAll('uploads')).values;
   const isMail = u => u.kind === 'mail' || u.kind === 'mailproto' || u.kind === 'maildoc' || u.kind === 'mailcert';
-  DB.upTasks = new Set(v.filter(u => !isMail(u)).map(u => u.kind === 'passfile' ? 'pass:' + u.taskId : u.taskId));
+  DB.upTasks = new Set(v.filter(u => !isMail(u)).map(u => u.kind === 'passfile' ? 'pass:' + u.taskId : u.kind === 'slotfile' ? 'slot:' + u.slot + ':' + u.taskId : u.taskId));
   DB.mailQ = new Set(v.filter(isMail).map(u => u.taskId));
   DB.cachedFiles = new Set((await IDB.getAll('files')).keys);
 }

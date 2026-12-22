@@ -1,4 +1,4 @@
-/* Портал ВЛНК — автомобілі: документи (техпаспорт зі сканом, страховка, ОТК/техогляд),
+/* Портал ВЛНК — автомобілі та електрогенератори: документи (у т. ч. копії норм витрат палива, паспорт генератора) (техпаспорт зі сканом, страховка, ОТК/техогляд),
    технічне обслуговування (журнал ТО з пробігом і наступним ТО), зауваження та проблеми. */
 'use strict';
 
@@ -45,18 +45,84 @@ function carAlerts() {
   return out;
 }
 
-// ───────── список автомобілів (усім працівникам) ─────────
+// ───────── документи в слотах (норма витрат палива, паспорт генератора) ─────────
+/** Блок файлу: назва, «Завантажити», для керівника — додати / замінити. */
+function slotDocBlock(table, row, slot, label) {
+  const [fUrl, fName, fId] = SLOT_F[slot], pend = slotPend(slot, row.id), has = !!(row[fUrl] || row[fId]) || pend;
+  const off = String(row[fUrl] || '').startsWith('data:') || DB.cachedFiles.has(row[fId]) || DB.cachedFiles.has('local-' + slot + '-' + row.id);
+  return `<div class="item"><b>${label}</b>${row[fName] ? `<span class="small ordername">📄 ${esc(row[fName])}${off ? ' <span class="ok">✓ офлайн</span>' : ''}</span>` : '<span class="small mute">файл не додано</span>'}
+    <div class="row gap order">${has && !pend ? `<button type="button" class="btn small primary" data-act="slotdl" data-t="${esc(table)}" data-id="${esc(row.id)}" data-slot="${slot}">⬇ Завантажити</button>` : ''}
+    ${pend ? badge('⏳ відправляється', 'warn') : ''}
+    ${isLead() ? `<label class="btn small ${has ? 'ghost' : 'primary'} upl">${has ? 'Замінити файл' : '⬆ Додати (PDF / фото)'}<input type="file" accept="application/pdf,image/*" data-slotup="${esc(row.id)}" data-t="${esc(table)}" data-slot="${slot}"></label>` : ''}</div></div>`;
+}
+ACTS.slotdl = async d => {
+  try {
+    toast('Готую файл…');
+    const f = await getSlotFile(d.t, get(d.t, d.id), d.slot);
+    const r = await saveFile(f.name || 'Документ.pdf', fileToBlob(f));
+    toast(r === 'declined' ? 'Збереження скасовано' : 'Завантажено: ' + (f.name || ''));
+  } catch (e) { toast('Не вдалося: ' + e.message); }
+};
+document.addEventListener('change', async e => {
+  const inp = e.target.closest && e.target.closest('input[data-slotup]'); if (!inp || !inp.files[0]) return;
+  try { const r = await queueSlotFile(inp.dataset.t, inp.dataset.slotup, inp.dataset.slot, inp.files[0]); toast(r === 'saved' ? 'Файл збережено' : 'Файл у черзі на відправку'); render(); }
+  catch (err) { toast('Не вдалося: ' + err.message); }
+});
+/** Поле вибору файлу у формі (зберігається після збереження картки). */
+const slotInput = (name, label, row, slot) => `<label class="f"><span>${label}${row && row[SLOT_F[slot][1]] ? ' — замінити файл' : ''}</span><input type="file" name="${name}" accept="application/pdf,image/*"><small>${row && row[SLOT_F[slot][1]] ? '📄 ' + esc(row[SLOT_F[slot][1]]) + ' · ' : ''}PDF або фото</small></label>`;
+async function formSlotFiles(f, table, id, pairs) {
+  for (const [name, slot] of pairs) {
+    const inp = f && f.querySelector(`input[name=${name}]`), file = inp && inp.files[0];
+    if (file) { try { await queueSlotFile(table, id, slot, file); } catch (e) { toast('Файл не додано: ' + e.message); } }
+  }
+}
+const genTitle = g => [g.brand, g.model].filter(Boolean).join(' ') || g.name || 'Електрогенератор';
+const docMark = (row, slot, t) => (row[SLOT_F[slot][2]] || row[SLOT_F[slot][0]] || slotPend(slot, row.id)) ? badge('📄 ' + t, 'ok') : badge(t + ' — немає', 'mute');
+
+// ───────── автомобілі та генератори (усім працівникам) ─────────
 ROUTES.cars = () => {
   if (isVisitor()) return denied();
-  const list = all('Авто');
-  const h = list.length ? list.map(c => {
+  const lead = isLead(), list = all('Авто'), gens = all('Генератори');
+  const nowW = isWinter(today()), nv = v => num(v) ? fmtN3(num(v)) : '—';
+  let h = card('Автомобілі · ' + list.length, list.length ? list.map(c => {
     const ins = validity(c.insTo), otk = validity(c.otkTo), to = carToState(c), no = carOpenNotes(c.id).length;
     return `<a class="item" href="#/car/${esc(c.id)}"><div class="row between"><b>${esc(c.name)} ${esc(c.plate || '')}</b>${c.status ? badge(esc(c.status)) : ''}</div>
-      <span class="small">${badge('Страховка ' + ins.text, ins.cls)} ${badge('ОТК ' + otk.text, otk.cls)} ${badge(to.text, to.cls)}${no ? ' ' + badge('⚠ зауважень: ' + no, 'warn') : ''}</span></a>`;
-  }).join('') : empty('Автомобілів немає');
-  return page('Автомобілі', card('Автомобілі · ' + list.length, h, isLead() ? `<a class="small" href="#/carform/new">+ додати</a>` : ''), '#/menu');
+      <span class="small">${badge('Страховка ' + ins.text, ins.cls)} ${badge('ОТК ' + otk.text, otk.cls)} ${badge(to.text, to.cls)}${no ? ' ' + badge('⚠ зауважень: ' + no, 'warn') : ''}</span>
+      <span class="small mute">${c.sapNo ? 'SAP № ' + esc(c.sapNo) + ' · ' : ''}норма ${nv(nowW && num(c.norm100W) ? c.norm100W : c.norm100)} л/100 км · ${docMark(c, 'act', 'норма витрат')}</span></a>`;
+  }).join('') : empty('Автомобілів немає'), lead ? `<a class="small" href="#/carform/new">+ додати</a>` : '');
+  h += card('Електрогенератори · ' + gens.length, gens.length ? gens.map(g => {
+    const st = genState(g.id, addDays(today(), 1), '', 0);
+    return `<a class="item" href="#/gen/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
+      <span class="small">${[g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год'].filter(Boolean).join(' · ')}</span>
+      <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
+      <span class="small mute">${g.carId ? 'в авто ' + esc(carName(g.carId)) : 'не закріплений за авто'}</span></a>`;
+  }).join('') : empty('Генераторів немає'), lead ? `<a class="small" href="#/genform/new">+ додати</a>` : '');
+  if (lead) {
+    const w = winterRange();
+    h += card('Сезон норм палива', `<p>Зараз діють <b>${nowW ? 'зимові' : 'літні'}</b> норми. Зимовий період: <b>${mdText(w.from)} – ${mdText(w.to)}</b>.</p>
+      <p class="small mute">У звітах норма береться на дату звіту. Якщо зимову норму не задано — застосовується літня.</p>
+      <form data-form="winter" class="grid2">${fInp('Початок зимового періоду', 'winterFrom', mdText(w.from), { ph: '01.11' })}${fInp('Кінець зимового періоду', 'winterTo', mdText(w.to), { ph: '31.03' })}<button class="btn ghost" type="submit">Зберегти період</button></form>`);
+  }
+  return page('Автомобілі та генератори', h, '#/menu');
 };
+ROUTES.fleet = () => { location.replace('#/cars'); return ''; };
 
+// ───────── картка електрогенератора ─────────
+ROUTES.gen = id => {
+  if (isVisitor()) return denied();
+  const g = get('Генератори', id); if (!g) return notFound();
+  const lead = isLead(), nv = v => num(v) ? fmtN3(num(v)) + ' л/год' : '';
+  const st = genState(g.id, addDays(today(), 1), '', 0);
+  let h = card(esc(genTitle(g)), kv([
+    ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Номер SAP', esc(g.sapNo || '')],
+    ['Пальне', esc(g.fuel || '')], ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)],
+    ['Закріплений за авто', g.carId ? esc(carName(g.carId)) : ''],
+    ['Мотогодини', st ? fmtN(st.moto) + (g.resetDate ? ` <span class="small mute">(відлік після ${uaDate(g.resetDate)})</span>` : '') : ''], ['Пального в баку', st ? fmtN3(st.bal) + ' л' : ''],
+    ['Примітка', esc(g.note || '')]
+  ]) + (lead ? `<a class="btn small ghost" href="#/genform/${esc(g.id)}">✏️ Редагувати дані</a>` : ''));
+  h += card('Документи', slotDocBlock('Генератори', g, 'pass', 'Паспорт генератора') + slotDocBlock('Генератори', g, 'act', 'Норма витрат палива'));
+  return page('Електрогенератор', h, '#/cars');
+};
 // ───────── картка автомобіля ─────────
 ROUTES.car = id => {
   if (isVisitor()) return denied();
@@ -74,6 +140,9 @@ ROUTES.car = id => {
      ${lead ? `<label class="btn small ${has ? 'ghost' : 'primary'} upl">${has ? 'Замінити скан' : '⬆ Додати скан'}<input type="file" accept="application/pdf,image/*" data-carup="${esc(c.id)}"></label>` : ''}</div>`);
   h += card('Страховка (поліс ОСЦПВ)', kv([['Номер поліса', esc(c.insNo || '')], ['Дійсна до', c.insTo ? badge(ins.text, ins.cls) : ''], ['Хто оформив', esc(c.insBy || '')]]) || empty('Не внесено'));
   h += card('ОТК (обовʼязковий технічний контроль)', kv([['Номер протоколу / талона', esc(c.otkNo || '')], ['Дійсний до', c.otkTo ? badge(otk.text, otk.cls) : ''], ['Хто провів', esc(c.otkBy || '')]]) || empty('Не внесено'));
+  const nv = v => num(v) ? fmtN3(num(v)) : '';
+  h += card('Норми витрат палива', kv([['Літня, л/100 км', nv(c.norm100)], ['Зимова, л/100 км', nv(c.norm100W)], ['Важкі дорожні умови (літо / зима), л/100 км', [nv(c.normHeavy), nv(c.normHeavyW)].filter(Boolean).join(' / ')], ['Автономний обігрівач, л/год', nv(c.heaterLh)]]) +
+    slotDocBlock('Авто', c, 'act', 'Копія норм витрат палива'));
   const tos = carEvents(c.id, 'то');
   h += card('Технічне обслуговування', `<p>${badge(esc(to.text), to.cls)}</p>` + (tos.length ? tos.map(e => `<div class="item"><div class="row between"><b>${uaDate(e.date)} · ${num(e.km) ? fmtN(num(e.km)) + ' км' : 'пробіг не вказано'}</b>${lead ? `<a class="small" href="#/carto/${esc(c.id)}/${esc(e.id)}">змінити</a>` : ''}</div>
       ${e.works ? `<span class="small">${esc(e.works)}</span>` : ''}
@@ -123,15 +192,17 @@ ROUTES.carform = (id = 'new') => {
     <div class="grid2">${fNum('Літня норма, л/100 км', 'norm100', d.norm100)}${fNum('Зимова норма, л/100 км', 'norm100W', d.norm100W)}</div>
     <div class="grid2">${fNum('Важкі дорожні умови (літо), л/100 км', 'normHeavy', d.normHeavy)}${fNum('Важкі дорожні умови (зима), л/100 км', 'normHeavyW', d.normHeavyW)}</div>
     ${fNum('Робота автономного обігрівача, л/год', 'heaterLh', d.heaterLh)}
-    <small class="mute">Порожня зимова норма — застосовується літня. Порожня норма для важких умов — застосовується звичайна норма сезону.</small></fieldset>
+    <small class="mute">Порожня зимова норма — застосовується літня. Порожня норма для важких умов — застосовується звичайна норма сезону.</small>
+    ${slotInput('normfile', 'Копія норм витрат палива', src, 'act')}</fieldset>
     ${fInp('Стан', 'status', d.status)}` + fArea('Примітка', 'note', d.note, { rows: 2 });
   return page('Автомобіль', form('car', id, body, src ? { del: { t: 'Авто', id, back: '#/cars' } } : {}), src ? '#/car/' + id : '#/cars');
 };
 FORMS.car = async (d, id, f) => {
   if (!need(d, [['name', 'назва']])) return;
-  const inp = f && f.querySelector('input[name=file]'); const file = inp && inp.files[0]; delete d.file;
+  const inp = f && f.querySelector('input[name=file]'); const file = inp && inp.files[0]; delete d.file; delete d.normfile;
   const row = await save('Авто', { ...(get('Авто', id) || {}), ...d, id: id !== 'new' ? id : undefined });
   if (file) { try { await queueRowFile('Авто', row.id, file); } catch (e) { toast('Скан не додано: ' + e.message); } }
+  await formSlotFiles(f, 'Авто', row.id, [['normfile', 'act']]);
   UI.dirty = false; savedMsg('Збережено');
   if (DLG.el) dlgDone(); else go('#/car/' + row.id);
 };
@@ -185,4 +256,31 @@ ACTS.carnotedone = async d => {
   const e = get(CAR_EV, d.id); if (!e) return;
   await save(CAR_EV, { ...e, resolved: true, resolvedAt: today(), resolvedBy: ME.name });
   savedMsg('Позначено як усунене'); render();
+};
+
+// ───────── форма електрогенератора ─────────
+ROUTES.genform = (id = 'new') => {
+  if (!isLead()) return denied();
+  const src = id !== 'new' ? get('Генератори', id) : null; const d = src || { fuel: 'А-95' };
+  const body = `<div class="grid2">${fInp('Марка', 'brand', d.brand, { req: true, ph: 'напр. Honda' })}${fInp('Модель', 'model', d.model != null ? d.model : (d.brand ? '' : d.name), { ph: 'напр. EU22i' })}</div>
+    <div class="grid3">${fInp('Заводський №', 'serialNo', d.serialNo || d.invNo)}${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div>
+    <fieldset class="f"><legend>Норма витрат палива</legend><div class="grid2">${fNum('Літня норма, л/год', 'normLh', d.normLh)}${fNum('Зимова норма, л/год', 'normLhW', d.normLhW)}</div>
+      <small class="mute">Порожня зимова норма — застосовується літня.</small>
+      ${slotInput('normfile', 'Копія норми витрат палива', src, 'act')}</fieldset>
+    <fieldset class="f"><legend>Паспорт</legend>${slotInput('passfile', 'Копія паспорта генератора', src, 'pass')}</fieldset>
+    ${fSel('Закріплений за авто', 'carId', carOpts(), d.carId, { none: '—' })}
+    <div class="grid2">${fNum('Мотогодини на початок обліку', 'motoStart', d.motoStart)}${fNum('Залишок пального на початок, л', 'fuelStart', d.fuelStart)}</div>` + fArea('Примітка', 'note', d.note, { rows: 2 });
+  return page('Електрогенератор', form('genr', id, body, src ? { del: { t: 'Генератори', id, back: '#/cars' } } : {}) +
+    (src ? (st => card('Обнулення лічильників', `<p class="small">Зараз: мотогодини <b>${fmtN(st.moto)}</b>, у баку <b>${fmtN3(st.bal)} л</b>.${src.resetDate ? ` Відлік іде після ${uaDate(src.resetDate)} (з ${fmtN(num(src.resetMoto))} год і ${fmtN3(num(src.resetFuel))} л). <button type="button" class="btn small ghost" data-act="genunreset" data-id="${esc(id)}">Скасувати обнулення</button>` : ''}</p>
+      <p class="small mute">Звіти не змінюються: попередні мотогодини й витрата лишаються в звітах і актах палива, а лічильник генератора починається заново — з наступного дня після вказаної дати.</p>` +
+      form('genreset', id, `${fInp('Станом на кінець дня', 'resetDate', today(), { type: 'date' })}<div class="grid2">${fNum('Мотогодини після обнулення', 'resetMoto', 0)}${fNum('Залишок пального, л', 'resetFuel', 0)}</div>`, { submit: 'Обнулити' })))(genState(id, addDays(today(), 1), '', 0)) : ''), src ? '#/gen/' + id : '#/cars');
+};
+FORMS.genr = async (d, id, f) => {
+  if (!need(d, [['brand', 'марка']])) return;
+  delete d.normfile; delete d.passfile;
+  const src = get('Генератори', id) || {};
+  const row = await save('Генератори', { ...src, ...d, name: [d.brand, d.model].filter(Boolean).join(' '), id: id !== 'new' ? id : undefined });
+  await formSlotFiles(f, 'Генератори', row.id, [['passfile', 'pass'], ['normfile', 'act']]);
+  UI.dirty = false; savedMsg('Збережено');
+  if (DLG.el) dlgDone(); else go('#/gen/' + row.id);
 };

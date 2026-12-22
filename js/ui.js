@@ -34,7 +34,7 @@ const HUBS = {
   people: () => [['#/staff', 'Працівники'], ['#/visitors', 'Відповідальні замовника', isLead()], ['#/certs', 'Сертифікати'], ['#/vac', 'Відпустки'], ['#/tabel', isLead() ? 'Табель' : 'Мій табель'], ['#/ppe', 'ЗІЗ'], ['#/idk', 'ІДК'], ['#/hiddenstaff', 'Приховані', isLead()]],
   ohs: () => [['#/brief', 'Інструктажі'], ['#/acq', 'Ознайомлення'], ['#/docs', 'Інструкції'], ['#/nd', 'НД'], ['#/ackmatrix', 'Журнал ознайомлення']],
   equip: () => [['#/equip', 'Прилади'], ['#/kit', 'Комплектація авто'], ['#/kitnorm', 'Норми комплектації', isLead()]],
-  tech: () => [['#/cars', 'Автомобілі'], ['#/stock', 'Склад матеріалів'], ['#/fleet', 'Норми палива й генератори', isLead()], ['#/fuel', 'Паливо'], ['#/norms', 'Норми матеріалів']],
+  tech: () => [['#/cars', 'Автомобілі та генератори'], ['#/stock', 'Склад матеріалів'], ['#/fuel', 'Паливо'], ['#/norms', 'Норми матеріалів']],
   settings: () => [['#/settings', 'Загальні'], ['#/access', 'Доступ', isLead()], ['#/archive', 'Архів протоколів', isLead()], ['#/cf', 'Cloudflare', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/templates', 'Шаблони документів', isLead() && isCf()], ['#/mailcfg', 'Пошта (листи з порталу)', isLead() && isCf()], ['#/migrate', 'Перенесення в НК ВЛНК', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/msexport', 'Перенесення на Microsoft 365', isLead() && isCf()], ['#/m365', 'Microsoft 365', (isLead() || isM365()) && !isCf()]]
 };
 /** Назва розділу в заголовку екрана (для розділів, зібраних з кількох колишніх екранів). */
@@ -42,7 +42,7 @@ const HUB_TITLE = { people: 'Люди', ohs: 'Охорона праці й до�
 const HUB_OF = { protocols: 'proto', protomon: 'proto', plan: 'plan', yearplan: 'plan', brigades: 'plan',
   staff: 'people', visitors: 'people', hiddenstaff: 'people', certs: 'people', vac: 'people', tabel: 'people', ppe: 'people', idk: 'people',
   brief: 'ohs', acq: 'ohs', docs: 'ohs', nd: 'ohs', ackmatrix: 'ohs',
-  equip: 'equip', kit: 'equip', kitnorm: 'equip', fleet: 'tech', cars: 'tech', fuel: 'tech', norms: 'tech',
+  equip: 'equip', kit: 'equip', kitnorm: 'equip', cars: 'tech', fuel: 'tech', norms: 'tech',
   settings: 'settings', notifs: 'settings', access: 'settings', m365: 'settings', msexport: 'settings', templates: 'settings', mailcfg: 'settings' };
 function hubFor(r) {
   const k = HUB_OF[r.name];

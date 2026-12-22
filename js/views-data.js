@@ -2055,31 +2055,11 @@ ROUTES.fuel = () => {
   reps.forEach(r => { const c = calc(r); const o = byO[r.objectId] = byO[r.objectId] || { ДП: 0, 'А-95': 0 }; if (c.carL) o[c.carFuel] = (o[c.carFuel] || 0) + c.carL; if (c.genL) o[c.genFuel] = (o[c.genFuel] || 0) + c.genL; });
   const rows = Object.entries(byO).map(([id, f]) => [`<a href="#/object/${esc(id)}">${esc(objShort(id))}</a>`, fmtN(f['ДП'] || 0), fmtN(f['А-95'] || 0), fmtN(Object.values(f).reduce((a, b) => a + b, 0))]);
   h += card('По обʼєктах', rows.length ? table(['Обʼєкт', 'ДП, л', 'А-95, л', 'Разом'], rows, 'num first') : empty('Немає даних'));
-  h += `<div class="row gap"><a class="btn primary" href="#/gen/fuel">Сформувати акт і протокол</a>${isLead() ? '<a class="btn ghost" href="#/fleet">Норми витрат</a>' : ''}</div>`;
+  h += `<div class="row gap"><a class="btn primary" href="#/gen/fuel">Сформувати акт і протокол</a>${isLead() ? '<a class="btn ghost" href="#/cars">Норми витрат</a>' : ''}</div>`;
   return page('Паливо', h, '#/menu');
 };
 
-// ═════════ АВТО ТА ГЕНЕРАТОРИ ═════════
-ROUTES.fleet = () => {
-  if (!isLead()) return denied();
-  const w = winterRange(); const nowW = isWinter(today());
-  const nv = v => num(v) ? fmtN3(num(v)) : '—';
-  let h = card('Сезон норм', `<p>Зараз діють <b>${nowW ? 'зимові' : 'літні'}</b> норми. Зимовий період: <b>${mdText(w.from)} – ${mdText(w.to)}</b>.</p>
-    <p class="small mute">У звітах норма береться на дату звіту. Якщо зимову норму не задано — застосовується літня.</p>
-    <form data-form="winter" class="grid2">${fInp('Початок зимового періоду', 'winterFrom', mdText(w.from), { ph: '01.11' })}${fInp('Кінець зимового періоду', 'winterTo', mdText(w.to), { ph: '31.03' })}<button class="btn ghost" type="submit">Зберегти період</button></form>`);
-  h += card('Автомобілі', all('Авто').map(c => `<a class="item" href="#/car/${esc(c.id)}"><div class="row between"><b>${esc(c.name)} ${esc(c.plate || '')}</b>${badge(esc(c.fuel || ''))}</div>${c.sapNo ? `<span class="small mute">SAP № ${esc(c.sapNo)}</span>` : ''}
-    <div class="normgrid"><span></span><span>літня</span><span>зимова</span>
-      <span>Норма, л/100 км</span><b class="${nowW ? '' : 'pri'}">${nv(c.norm100)}</b><b class="${nowW ? 'pri' : ''}">${nv(c.norm100W)}</b>
-      <span>Важкі дорожні умови, л/100 км</span><b class="${nowW ? '' : 'pri'}">${nv(c.normHeavy)}</b><b class="${nowW ? 'pri' : ''}">${nv(c.normHeavyW)}</b>
-      <span>Автономний обігрівач, л/год</span><b style="grid-column: span 2">${nv(c.heaterLh)}</b></div>
-    <span class="small mute">${esc(c.status || '')}</span></a>`).join('') || empty('Немає'), `<a class="small" href="#/carform/new">+ додати</a>`);
-  h += card('Електростанції', all('Генератори').map(g => `<a class="item" href="#/genform/${esc(g.id)}"><div class="row between"><b>${esc(g.name)}</b>${badge(esc(g.fuel || ''))}</div>
-    <div class="normgrid"><span></span><span>літня</span><span>зимова</span>
-      <span>Норма, л/год</span><b class="${nowW ? '' : 'pri'}">${nv(g.normLh)}</b><b class="${nowW ? 'pri' : ''}">${nv(g.normLhW)}</b></div>
-    ${(st => st ? `<span class="small">Мотогодини: <b>${fmtN(st.moto)}</b> · у баку: <b>${fmtN3(st.bal)} л</b>${g.resetDate ? ` <span class="mute">(відлік після ${uaDate(g.resetDate)})</span>` : ''}</span>` : '')(genState(g.id, addDays(today(), 1), '', 0))}
-    <span class="small mute">${g.carId ? 'в авто ' + esc(carName(g.carId)) : 'не закріплена за авто'}</span></a>`).join('') || empty('Немає'), `<a class="small" href="#/genform/new">+ додати</a>`);
-  return page('Авто та генератори', h, '#/menu');
-};
+// ═════════ АВТО ТА ГЕНЕРАТОРИ: сторінки — у views-cars.js; тут — зимовий період і обнулення лічильників генератора ═════════
 FORMS.winter = async d => {
   const md = v => { const m = String(v || '').trim().match(/^(\d{1,2})[.\-/](\d{1,2})$/); return m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12 ? z2(+m[2]) + '-' + z2(+m[1]) : null; };
   const f = md(d.winterFrom), t = md(d.winterTo);
@@ -2087,37 +2067,17 @@ FORMS.winter = async d => {
   for (const [k, v] of [['winterFrom', f], ['winterTo', t]]) { const cur = all('Налаштування').find(x => x.key === k); if (!cur || cur.value !== v) await save('Налаштування', cur ? { ...cur, value: v } : { key: k, value: v }); }
   UI.dirty = false; savedMsg('Зимовий період збережено'); render();
 };
-ROUTES.carform = (id = 'new') => {
-  if (!isLead()) return denied();
-  const src = id !== 'new' ? get('Авто', id) : null; const d = src || { fuel: 'ДП', status: 'в роботі' };
-  return page('Автомобіль', form('car', id, fInp('Марка / назва', 'name', d.name, { req: true }) + `<div class="grid3">${fInp('Держ. номер', 'plate', d.plate)}${fInp('SAP-номер', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div><fieldset class="f"><legend>Норми витрат палива</legend>
-    <div class="grid2">${fNum('Літня норма, л/100 км', 'norm100', d.norm100)}${fNum('Зимова норма, л/100 км', 'norm100W', d.norm100W)}</div>
-    <div class="grid2">${fNum('Важкі дорожні умови (літо), л/100 км', 'normHeavy', d.normHeavy)}${fNum('Важкі дорожні умови (зима), л/100 км', 'normHeavyW', d.normHeavyW)}</div>
-    ${fNum('Робота автономного обігрівача, л/год', 'heaterLh', d.heaterLh)}
-    <small class="mute">Порожня зимова норма — застосовується літня. Порожня норма для важких умов — застосовується звичайна норма сезону.</small></fieldset>
-    ${fInp('Стан', 'status', d.status)}` + fArea('Примітка', 'note', d.note, { rows: 2 }), src ? { del: { t: 'Авто', id, back: '#/fleet' } } : {}), '#/fleet');
-};
-FORMS.car = async (d, id) => { if (!need(d, [['name', 'назва']])) return; await save('Авто', { ...(get('Авто', id) || {}), ...d, id: id !== 'new' ? id : undefined }); UI.dirty = false; savedMsg('Збережено'); go('#/fleet'); };
-ROUTES.genform = (id = 'new') => {
-  if (!isLead()) return denied();
-  const src = id !== 'new' ? get('Генератори', id) : null; const d = src || { fuel: 'А-95' };
-  return page('Електростанція', form('genr', id, fInp('Назва / модель', 'name', d.name, { req: true }) + `<div class="grid2">${fInp('Інв. №', 'invNo', d.invNo)}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div><div class="grid2">${fNum('Літня норма, л/год', 'normLh', d.normLh)}${fNum('Зимова норма, л/год', 'normLhW', d.normLhW)}</div>${fSel('Закріплена за авто', 'carId', carOpts(), d.carId, { none: '—' })}<div class="grid2">${fNum('Мотогодини на початок обліку', 'motoStart', d.motoStart)}${fNum('Залишок пального на початок, л', 'fuelStart', d.fuelStart)}</div>` + fArea('Примітка', 'note', d.note, { rows: 2 }), src ? { del: { t: 'Генератори', id, back: '#/fleet' } } : {}) +
-    (src ? (st => card('Обнулення лічильників', `<p class="small">Зараз: мотогодини <b>${fmtN(st.moto)}</b>, у баку <b>${fmtN3(st.bal)} л</b>.${src.resetDate ? ` Відлік іде після ${uaDate(src.resetDate)} (з ${fmtN(num(src.resetMoto))} год і ${fmtN3(num(src.resetFuel))} л). <button type="button" class="btn small ghost" data-act="genunreset" data-id="${esc(id)}">Скасувати обнулення</button>` : ''}</p>
-      <p class="small mute">Звіти не змінюються: попередні мотогодини й витрата лишаються в звітах і актах палива, а лічильник станції починається заново — з наступного дня після вказаної дати.</p>` +
-      form('genreset', id, `${fInp('Станом на кінець дня', 'resetDate', today(), { type: 'date' })}<div class="grid2">${fNum('Мотогодини після обнулення', 'resetMoto', 0)}${fNum('Залишок пального, л', 'resetFuel', 0)}</div>`, { submit: 'Обнулити' })))(genState(id, addDays(today(), 1), '', 0)) : ''), '#/fleet');
-};
 FORMS.genreset = async (d, id) => {
   const g = get('Генератори', id); if (!g) return;
   const dt = d.resetDate || today();
   if (!await ask(`Обнулити «${g.name}» станом на кінець ${uaDate(dt)}? Мотогодини і залишок почнуть рахуватися з ${fmtN(num(d.resetMoto))} год і ${fmtN3(num(d.resetFuel))} л. Звіти не змінюються.`, 'Обнулити')) return;
   await save('Генератори', { ...g, resetDate: dt, resetMoto: num(d.resetMoto), resetFuel: num(d.resetFuel) });
-  UI.dirty = false; savedMsg('Лічильники обнулено'); go('#/fleet');
+  UI.dirty = false; savedMsg('Лічильники обнулено'); go('#/gen/' + id);
 };
 ACTS.genunreset = async d => {
   const g = get('Генератори', d.id); if (!g || !await ask('Скасувати обнулення? Облік знову йтиме з усіх звітів.', 'Скасувати обнулення', 'Ні')) return;
   await save('Генератори', { ...g, resetDate: '', resetMoto: '', resetFuel: '' }); savedMsg('Обнулення скасовано'); render();
 };
-FORMS.genr = async (d, id) => { if (!need(d, [['name', 'назва']])) return; await save('Генератори', { ...(get('Генератори', id) || {}), ...d, id: id !== 'new' ? id : undefined }); UI.dirty = false; savedMsg('Збережено'); go('#/fleet'); };
 
 // ═════════ НОВИНИ ═════════
 // ───────── новини: ознайомлення працівників (відповідальні від замовника новин не бачать) ─────────
