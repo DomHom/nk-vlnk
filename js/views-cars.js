@@ -162,9 +162,9 @@ ROUTES.gen = id => {
   const g = get('Генератори', id); if (!g) return notFound();
   const lead = isLead(), nv = v => num(v) ? fmtN3(num(v)) + ' л/год' : '';
   const st = genState(g.id, addDays(today(), 1), '', 0);
-  let h = card(esc(genTitle(g)), kv([
+  let h = card(esc(genTitle(g)) + (g.fuel ? ' ' + badge('⛽ ' + esc(g.fuel)) : ''), kv([
     ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Рік виготовлення', esc(g.year || '')], ['Номер SAP', esc(g.sapNo || '')],
-    ['Пальне', esc(g.fuel || '')], ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)],
+    ['Вид палива', g.fuel ? '<b>' + esc(g.fuel) + '</b>' : '<span class="mute">не вказано</span>'], ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)],
     ['Де знаходиться', esc(genPlace(g)) + (genEq(g) ? ` <a class="small" href="#/equipment/${esc(g.eqId)}">обладнання ›</a>` : '')],
     ['Мотогодини', st ? fmtN(st.moto) + (g.resetDate ? ` <span class="small mute">(відлік після ${uaDate(g.resetDate)})</span>` : '') : ''], ['Пального в баку', st ? fmtN3(st.bal) + ' л' : ''],
     ['Примітка', esc(g.note || '')]
@@ -355,7 +355,7 @@ ROUTES.genform = (id = 'new') => {
   const src = id !== 'new' ? get('Генератори', id) : null; const d = src || { fuel: 'А-95' };
   const body = `<div class="grid2">${fInp('Марка', 'brand', d.brand, { req: true, ph: 'напр. Honda' })}${fInp('Модель', 'model', d.model != null ? d.model : (d.brand ? '' : d.name), { ph: 'напр. EU22i' })}</div>
     <div class="grid2">${fInp('Заводський №', 'serialNo', d.serialNo || d.invNo)}${fNum('Рік виготовлення', 'year', d.year, { step: 1, min: 1950, mode: 'numeric', ph: 'напр. 2021' })}</div>
-    <div class="grid2">${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Пальне', 'fuel', FUELS, d.fuel)}</div>
+    <div class="grid2">${fInp('Номер SAP', 'sapNo', d.sapNo, { mode: 'numeric' })}${fSel('Вид палива', 'fuel', FUELS, d.fuel, { req: true })}</div>
     <fieldset class="f"><legend>Норма витрат палива</legend><div class="grid2">${fNum('Літня норма, л/год', 'normLh', d.normLh)}${fNum('Зимова норма, л/год', 'normLhW', d.normLhW)}</div>
       <small class="mute">Порожня зимова норма — застосовується літня.</small>
       ${slotInput('normfile', 'Копія норми витрат палива', src, 'act')}</fieldset>
