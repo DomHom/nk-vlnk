@@ -1389,7 +1389,7 @@ function matBlock(d) {
 const hhmm = h => { const t = Math.round(num(h) * 60); return Math.floor(t / 60) + ' год ' + String(t % 60).padStart(2, '0') + ' хв'; };
 function genBlock(d, src) {
   const gs = gensForCar(d.carId);
-  const opts = gs.list.map(g => [g.id, g.name + (g.carId && g.carId === d.carId ? ' · в авто' : '')]);
+  const opts = gs.list.map(g => [g.id, g.name + (genCarId(g) && genCarId(g) === d.carId ? ' · в авто' : '')]);
   const g = get('Генератори', d.genId);
   return `<fieldset class="f"><legend>Електростанція</legend>
     ${fSel('Станція', 'genId', opts, d.genId, { none: 'не використовувалась', re: true, hint: d.carId ? (gs.own ? 'закріплена за вибраним авто' : 'за цим авто електростанцію не закріплено') : '' })}

@@ -1,5 +1,5 @@
 /* Service worker: застосунок відкривається і працює без інтернету */
-const CACHE = 'nk-vlnk-v1.9.67';
+const CACHE = 'nk-vlnk-v1.9.68';
 const SHELL = [
   './', 'index.html', 'app.css', 'config.js', 'manifest.webmanifest',
   'js/core.js', 'js/ui.js', 'js/cf.js', 'js/m365.js', 'js/views-work.js', 'js/views-data.js', 'js/views-vac.js', 'js/views-ppe.js', 'js/views-brief.js', 'js/docs.js', 'js/views-tabel.js', 'js/views-cars.js', 'js/views-stock.js', 'js/views-msexport.js', 'js/views-templates.js', 'js/views-mail.js', 'js/views-bday.js', 'js/views-migrate.js', 'js/views-yearplan.js', 'js/demo.js', 'templates/tabel.xlsx', 'templates/cust_report.xlsx', 'templates/cust_tabel.xlsx', 'templates/cust_mach.xlsx', 'templates/pmm_sheet.xlsx', 'templates/pmm_act.docx', 'templates/mat_film.docx', 'templates/mat_chem.docx',

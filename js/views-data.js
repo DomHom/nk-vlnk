@@ -1345,6 +1345,7 @@ ROUTES.equipment = id => {
   let h = card(esc(e.name), kv([
     ['Методи контролю', esc(eqGroups(e).join(', ') || '—')], ['Інвентарний №', esc(e.invNo || '—')], ['Заводський №', esc(e.serial || '—')],
     ['Технічний стан', eqCond(e)], ['Де знаходиться', esc(eqPlace(e))],
+    ...((g => g ? [['Електрогенератор', `<a href="#/gen/${esc(g.id)}">картка генератора (паспорт, норма, масло) ›</a>`]] : [])(all('Генератори').find(x => x.eqId === e.id))),
     ...(e.holderType === 'працівник' ? [['Передано у користування', esc(e.holderId ? personName(e.holderId) : (e.holderName || '—')) + (e.handedAt ? ' · ' + uaDate(e.handedAt) : '')]] : []),
     ['Примітка', esc(e.note || '')]
   ]) + `<div class="row gap">${canReport() ? `<a class="btn small" href="#/moveform/${esc(id)}">Передати</a>` : ''}${isLead() ? `<a class="btn small ghost" href="#/equipform/${esc(id)}">Змінити</a>` : ''}</div>`);
@@ -1708,7 +1709,7 @@ function kitEquip(car) {
 function kitAuto(car) {
   const eq = kitEquip(car), out = {};
   KIT_POS.forEach(p => (out[p[0]] = eq[p[0]].length));
-  out.gen += all('Генератори').filter(g => g.carId === car.id).length;
+  out.gen += all('Генератори').filter(g => genCarId(g) === car.id).length;
   return out;
 }
 /** Фактична комплектація: обладнання в авто (за обліком і передачами); якщо його немає — внесене вручну (витратні матеріали). */
@@ -1745,7 +1746,7 @@ ROUTES.kit = () => {
   const c = cars.find(x => x.id === UI.kcar) || cars[0];
   let h = seg('kcar', cars.map(x => { const hv = kitHave(x); const ok = need.filter(p => hv[p[0]].v >= norm[p[0]]).length; return [x.id, esc(x.name) + (x.plate ? ' · ' + esc(x.plate) : '') + ` <small>${ok}/${need.length}</small>`]; }), c.id).replace('class="seg"', 'class="seg wrap"');
   if (isLead()) h += `<div class="row gap"><a class="btn ghost small" href="#/kitnorm">⚙ Норма</a><a class="btn ghost small" href="#/kitcar/${esc(c.id)}">✎ Витратні матеріали</a></div>`;
-  const hv = kitHave(c), eq = kitEquip(c), gens = all('Генератори').filter(g => g.carId === c.id);
+  const hv = kitHave(c), eq = kitEquip(c), gens = all('Генератори').filter(g => genCarId(g) === c.id);
   const ok = need.filter(p => hv[p[0]].v >= norm[p[0]]).length;
   const rows = KIT_POS.map(p => {
     const k = p[0], x = hv[k], n = norm[k], full = !n || x.v >= n;

@@ -3,6 +3,7 @@
 'use strict';
 
 FILE_KIND['Авто'] = 'carfile'; KIND_TBL.carfile = 'Авто'; KIND_ACT.carfile = 'uploadcar';
+function genTitle(g) { return [g.brand, g.model].filter(Boolean).join(' ') || g.name || 'Електрогенератор'; }
 const CAR_EV = 'ОбслуговуванняАвто'; // записи ТО (kind: 'то') і зауваження (kind: 'зауваження')
 const carEvents = (cid, kind) => all(CAR_EV).filter(e => e.carId === cid && (!kind || e.kind === kind))
   .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || num(b.km) - num(a.km));
@@ -45,6 +46,33 @@ function carSafeSum(c) {
   const have = CAR_SAFE.filter(([h]) => truthy(c[h])).length;
   return { cls, text: cls === 'ok' ? 'аптечка й вогнегасники ✓' : `аптечка/вогнегасники: ${have} з 3${st.some(x => x.cls === 'bad' && x.text !== 'відсутній') ? ', є прострочені' : ''}` };
 }
+// ───────── закріплення авто за працівником (записи kind: 'передача') ─────────
+const carHands = cid => carEvents(cid, 'передача');
+/** Поточне закріплення: останній запис передачі (personId порожній — не закріплено). */
+const carHolder = cid => carHands(cid)[0] || null;
+const carHolderText = c => { const h = carHolder(c.id); return h && h.personId ? shortName(personName(h.personId)) + ' з ' + uaDate(h.date) : ''; };
+
+// ───────── генератори: заміна масла і проблемні питання (записи з genId у тій самій таблиці) ─────────
+const genEvents = (gid, kind) => all(CAR_EV).filter(e => e.genId === gid && (!kind || e.kind === kind))
+  .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || num(b.moto) - num(a.moto));
+const genOpenNotes = gid => genEvents(gid, 'зауваження').filter(e => !truthy(e.resolved));
+/** Стан наступної заміни масла: {cls, text}. */
+function genOilState(g) {
+  const o = genEvents(g.id, 'масло')[0];
+  if (!o) return { cls: 'mute', text: 'заміну масла не внесено' };
+  const st = genState(g.id, addDays(today(), 1), '', 0), parts = ['остання ' + uaDate(o.date) + (num(o.moto) ? ' (' + fmtN(num(o.moto)) + ' мотогод)' : '')];
+  let cls = 'ok';
+  if (num(o.nextMoto)) {
+    const left = st ? num(o.nextMoto) - st.moto : null;
+    parts.push('наступна на ' + fmtN(num(o.nextMoto)) + ' мотогод' + (left == null ? '' : left < 0 ? ` (перевищено на ${fmtN(-left)})` : ` (лишилось ${fmtN(left)})`));
+    if (left != null && left < 0) cls = 'bad'; else if (left != null && left <= 10) cls = 'warn';
+  }
+  if (o.nextDate) { const v = validity(o.nextDate); parts.push('до ' + uaDate(o.nextDate)); if (v.cls === 'bad') cls = 'bad'; else if (daysBetween(today(), o.nextDate) <= 14 && cls === 'ok') cls = 'warn'; }
+  return { cls, text: parts.join(', ') };
+}
+/** Де генератор: з повʼязаного обладнання або з картки генератора. */
+const genPlace = g => { const e = genEq(g); return e ? eqPlace(e) : g.carId ? 'Авто: ' + carName(g.carId) : 'Склад'; };
+
 /** Попередження для головної (керівнику). */
 function carAlerts() {
   const out = [];
@@ -57,6 +85,11 @@ function carAlerts() {
     for (const x of CAR_SAFE) { const v = carSafeState(c, x); if (v.cls === 'bad' || (v.cls === 'warn' && c[x[1]] && daysBetween(today(), c[x[1]]) <= 30)) out.push({ cls: v.cls, href: '#/car/' + c.id, text: `${x[2]}: ${n} — ${v.text}` }); }
     const s = carToState(c); if (s.cls === 'bad' || s.cls === 'warn') out.push({ cls: s.cls, href: '#/car/' + c.id, text: `ТО: ${n} — ${esc(s.text)}` });
     const o = carOpenNotes(c.id).length; if (o) out.push({ cls: 'warn', href: '#/car/' + c.id, text: `Зауваження до авто ${n}: ${o}` });
+  }
+  for (const g of all('Генератори')) {
+    const n = esc(genTitle(g)), s = genOilState(g);
+    if (s.cls === 'bad' || s.cls === 'warn') out.push({ cls: s.cls, href: '#/gen/' + g.id, text: `Заміна масла: ${n} — ${esc(s.text)}` });
+    const o = genOpenNotes(g.id).length; if (o) out.push({ cls: 'warn', href: '#/gen/' + g.id, text: `Проблемні питання генератора ${n}: ${o}` });
   }
   return out;
 }
@@ -92,7 +125,6 @@ async function formSlotFiles(f, table, id, pairs) {
     if (file) { try { await queueSlotFile(table, id, slot, file); } catch (e) { toast('Файл не додано: ' + e.message); } }
   }
 }
-const genTitle = g => [g.brand, g.model].filter(Boolean).join(' ') || g.name || 'Електрогенератор';
 const docMark = (row, slot, t) => (row[SLOT_F[slot][2]] || row[SLOT_F[slot][0]] || slotPend(slot, row.id)) ? badge('📄 ' + t, 'ok') : badge(t + ' — немає', 'mute');
 
 // ───────── автомобілі та генератори (усім працівникам) ─────────
@@ -104,14 +136,15 @@ ROUTES.cars = () => {
     const ins = validity(c.insTo), otk = validity(c.otkTo), to = carToState(c), no = carOpenNotes(c.id).length;
     return `<a class="item" href="#/car/${esc(c.id)}"><div class="row between"><b>${esc(c.name)} ${esc(c.plate || '')}</b>${c.status ? badge(esc(c.status)) : ''}</div>
       <span class="small">${badge('Страховка ' + ins.text, ins.cls)} ${badge('ОТК ' + otk.text, otk.cls)} ${badge(to.text, to.cls)}${no ? ' ' + badge('⚠ зауважень: ' + no, 'warn') : ''} ${(x => badge(x.text, x.cls))(carSafeSum(c))}</span>
+      ${carHolderText(c) ? `<span class="small">👤 ${esc(carHolderText(c))}</span>` : ''}
       <span class="small mute">${c.year ? esc(c.year) + ' р. в. · ' : ''}${c.sapNo ? 'SAP № ' + esc(c.sapNo) + ' · ' : ''}норма ${nv(nowW && num(c.norm100W) ? c.norm100W : c.norm100)} л/100 км · ${docMark(c, 'act', 'норма витрат')}</span></a>`;
   }).join('') : empty('Автомобілів немає'), lead ? `<a class="small" href="#/carform/new">+ додати</a>` : '');
   h += card('Електрогенератори · ' + gens.length, gens.length ? gens.map(g => {
     const st = genState(g.id, addDays(today(), 1), '', 0);
     return `<a class="item" href="#/gen/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
       <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год'].filter(Boolean).join(' · ')}</span>
-      <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
-      <span class="small mute">${g.carId ? 'в авто ' + esc(carName(g.carId)) : 'не закріплений за авто'}</span></a>`;
+      <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')} ${(o => badge('🛢 ' + ({ ok: 'масло ✓', warn: 'масло: скоро заміна', bad: 'масло: час замінити' }[o.cls] || 'масло не внесено'), o.cls))(genOilState(g))}${genOpenNotes(g.id).length ? ' ' + badge('⚠ проблем: ' + genOpenNotes(g.id).length, 'warn') : ''}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
+      <span class="small mute">📍 ${esc(genPlace(g))}${g.eqId ? '' : ' · не повʼязано з обладнанням'}</span></a>`;
   }).join('') : empty('Генераторів немає'), lead ? `<a class="small" href="#/genform/new">+ додати</a>` : '');
   if (lead) {
     const w = winterRange();
@@ -132,11 +165,23 @@ ROUTES.gen = id => {
   let h = card(esc(genTitle(g)), kv([
     ['Марка', esc(g.brand || '')], ['Модель', esc(g.model || (g.brand ? '' : g.name || ''))], ['Заводський №', esc(g.serialNo || g.invNo || '')], ['Рік виготовлення', esc(g.year || '')], ['Номер SAP', esc(g.sapNo || '')],
     ['Пальне', esc(g.fuel || '')], ['Норма витрат (літня)', nv(g.normLh)], ['Норма витрат (зимова)', nv(g.normLhW)],
-    ['Закріплений за авто', g.carId ? esc(carName(g.carId)) : ''],
+    ['Де знаходиться', esc(genPlace(g)) + (genEq(g) ? ` <a class="small" href="#/equipment/${esc(g.eqId)}">обладнання ›</a>` : '')],
     ['Мотогодини', st ? fmtN(st.moto) + (g.resetDate ? ` <span class="small mute">(відлік після ${uaDate(g.resetDate)})</span>` : '') : ''], ['Пального в баку', st ? fmtN3(st.bal) + ' л' : ''],
     ['Примітка', esc(g.note || '')]
   ]) + (lead ? `<a class="btn small ghost" href="#/genform/${esc(g.id)}">✏️ Редагувати дані</a>` : ''));
+  if (!genEq(g) && lead) h += `<p class="small warn">Генератор не повʼязано із записом на сторінці «Обладнання» — оберіть запис у формі редагування, щоб закріплення синхронізувалось.</p>`;
   h += card('Документи', slotDocBlock('Генератори', g, 'pass', 'Паспорт генератора') + slotDocBlock('Генератори', g, 'act', 'Норма витрат палива'));
+  const oils = genEvents(g.id, 'масло'), os = genOilState(g);
+  h += card('Заміна масла', `<p class="small ${os.cls}"><b>${esc(os.text)}</b></p>` + (oils.length ? oils.map(e => `<div class="item"><div class="row between"><b>${uaDate(e.date)} · ${num(e.moto) ? fmtN(num(e.moto)) + ' мотогод' : 'мотогодини не вказано'}</b>${lead ? `<a class="small" href="#/genoil/${esc(g.id)}/${esc(e.id)}">змінити</a>` : ''}</div>
+      <span class="small mute">${[e.oil ? esc(e.oil) : '', e.nextMoto ? 'наступна на ' + fmtN(num(e.nextMoto)) + ' мотогод' : '', e.nextDate ? 'або до ' + uaDate(e.nextDate) : '', e.by ? 'вніс ' + esc(e.by) : ''].filter(Boolean).join(' · ')}</span></div>`).join('') : empty('Записів про заміну масла ще немає')),
+    canReport() ? `<a class="small" href="#/genoil/${esc(g.id)}/new">+ відмітка про заміну</a>` : '');
+  const notes = genEvents(g.id, 'зауваження'), open = notes.filter(e => !truthy(e.resolved)), done = notes.filter(e => truthy(e.resolved));
+  const noteItem = e => `<div class="item"><div class="row between"><b>${uaDate(e.date)}</b>${truthy(e.resolved) ? badge('✓ вирішено' + (e.resolvedAt ? ' ' + uaDate(e.resolvedAt) : ''), 'ok') : badge('не вирішено', 'warn')}</div>
+    <span>${esc(e.text || '')}</span><span class="small mute">${esc(e.by || '')}${e.resolvedNote ? ' · ' + esc(e.resolvedNote) : ''}</span>
+    ${lead ? `<div class="row gap">${truthy(e.resolved) ? '' : `<button type="button" class="btn small primary" data-act="carnotedone" data-id="${esc(e.id)}">✓ Вирішено</button>`}<a class="btn small ghost" href="#/gennote/${esc(g.id)}/${esc(e.id)}">Змінити</a></div>` : ''}</div>`;
+  h += card('Проблемні питання' + (open.length ? ' · ' + open.length : ''), (open.length ? open.map(noteItem).join('') : empty('Відкритих питань немає')) +
+    (done.length ? `<details><summary class="small">Вирішені · ${done.length}</summary>${done.map(noteItem).join('')}</details>` : ''),
+    canReport() ? `<a class="small" href="#/gennote/${esc(g.id)}/new">+ додати питання</a>` : '');
   return page('Електрогенератор', h, '#/cars');
 };
 // ───────── картка автомобіля ─────────
@@ -156,6 +201,12 @@ ROUTES.car = id => {
      ${lead ? `<label class="btn small ${has ? 'ghost' : 'primary'} upl">${has ? 'Замінити скан' : '⬆ Додати скан'}<input type="file" accept="application/pdf,image/*" data-carup="${esc(c.id)}"></label>` : ''}</div>`);
   h += card('Страховка (поліс ОСЦПВ)', kv([['Номер поліса', esc(c.insNo || '')], ['Дійсна до', c.insTo ? badge(ins.text, ins.cls) : ''], ['Хто оформив', esc(c.insBy || '')]]) || empty('Не внесено'));
   h += card('ОТК (обовʼязковий технічний контроль)', kv([['Номер протоколу / талона', esc(c.otkNo || '')], ['Дійсний до', c.otkTo ? badge(otk.text, otk.cls) : ''], ['Хто провів', esc(c.otkBy || '')]]) || empty('Не внесено'));
+  const hands = carHands(c.id), cur = hands[0];
+  h += card('Закріплення за працівником', `<p>${cur && cur.personId ? `Закріплено за <b>${esc(personName(cur.personId))}</b> з ${uaDate(cur.date)}` : '<span class="mute">Не закріплено</span>'}</p>` +
+    (hands.length ? `<details><summary class="small">Історія передачі · ${hands.length}</summary>${hands.map(e => `<div class="item"><div class="row between"><b>${uaDate(e.date)}</b>${lead ? `<a class="small" href="#/carhand/${esc(c.id)}/${esc(e.id)}">змінити</a>` : ''}</div>
+      <span class="small">${e.fromId ? esc(shortName(personName(e.fromId))) : 'не закріплено'} → <b>${e.personId ? esc(shortName(personName(e.personId))) : 'не закріплено (повернуто)'}</b></span>
+      <span class="small mute">${[num(e.km) ? 'пробіг ' + fmtN(num(e.km)) + ' км' : '', num(e.fuelL) ? 'пального ' + fmtN3(num(e.fuelL)) + ' л' : '', e.note ? esc(e.note) : '', e.by ? 'вніс ' + esc(e.by) : ''].filter(Boolean).join(' · ')}</span></div>`).join('')}</details>` : ''),
+    lead ? `<a class="small" href="#/carhand/${esc(c.id)}/new">⇄ передати авто</a>` : '');
   h += card('Аптечка та вогнегасники', kv(CAR_SAFE.map(x => { const v = carSafeState(c, x); return [x[2], !truthy(c.safeSet) ? badge('не внесено', 'mute') : truthy(c[x[0]]) ? badge('є', 'ok') + ' ' + (c[x[1]] ? badge('придатний ' + v.text, v.cls) : badge(v.text, v.cls)) : badge('відсутній', 'bad')]; })) +
     (lead ? `<a class="btn small ghost" href="#/carform/${esc(c.id)}">✏️ Змінити</a>` : ''));
   const nv = v => num(v) ? fmtN3(num(v)) : '';
@@ -281,6 +332,24 @@ ACTS.carnotedone = async d => {
 };
 
 // ───────── форма електрогенератора ─────────
+const GEN_RE = /генератор|електростанц|electro|honda|bison|könner|konner|hyundai|генер/i;
+/** Ймовірний запис обладнання для генератора без звʼязку: той самий зав. № або назва з маркою. */
+function genGuessEq(g) {
+  const used = new Set(all('Генератори').filter(x => x.id !== g.id && x.eqId).map(x => x.eqId));
+  const free = all('Обладнання').filter(e => !used.has(e.id));
+  const sn = String(g.serialNo || g.invNo || '').trim();
+  const bySn = sn && free.filter(e => String(e.serial || '').trim() === sn || String(e.invNo || '').trim() === sn);
+  if (bySn && bySn.length === 1) return bySn[0].id;
+  const br = String(g.brand || '').trim().toLowerCase(), md = String(g.model || g.name || '').trim().toLowerCase();
+  const byName = free.filter(e => GEN_RE.test(e.name) && ((br && String(e.name).toLowerCase().includes(br)) || (md && md.length > 3 && String(e.name).toLowerCase().includes(md))));
+  return byName.length === 1 ? byName[0].id : '';
+}
+/** Поточне місце генератора для поля «Де знаходиться». */
+function genHolderVal(g) {
+  const e = genEq(g);
+  if (e) return e.holderType === 'авто' || e.holderType === 'працівник' ? e.holderType + ':' + (e.holderId || '') : 'склад';
+  return g.carId ? 'авто:' + g.carId : 'склад';
+}
 ROUTES.genform = (id = 'new') => {
   if (!isLead()) return denied();
   const src = id !== 'new' ? get('Генератори', id) : null; const d = src || { fuel: 'А-95' };
@@ -291,7 +360,10 @@ ROUTES.genform = (id = 'new') => {
       <small class="mute">Порожня зимова норма — застосовується літня.</small>
       ${slotInput('normfile', 'Копія норми витрат палива', src, 'act')}</fieldset>
     <fieldset class="f"><legend>Паспорт</legend>${slotInput('passfile', 'Копія паспорта генератора', src, 'pass')}</fieldset>
-    ${fSel('Закріплений за авто', 'carId', carOpts(), d.carId, { none: '—' })}
+    <fieldset class="f"><legend>Закріплення (спільне зі сторінкою «Обладнання»)</legend>
+      ${fSel('Запис на сторінці «Обладнання»', 'eqId', [['__new', '➕ Створити новий запис в обладнанні'], ...all('Обладнання').slice().sort((a, b) => (GEN_RE.test(b.name) - GEN_RE.test(a.name)) || String(a.name).localeCompare(String(b.name), 'uk')).map(e => [e.id, e.name + (e.invNo ? ' · інв. ' + e.invNo : '') + (e.serial ? ' · зав. ' + e.serial : '')])], d.eqId != null ? d.eqId : genGuessEq(d), { none: '— не повʼязано —' })}
+      ${fSel('Де знаходиться', 'holder', holderOpts(), genHolderVal(d))}
+      <small class="mute">Зміна місця тут фіксується як переміщення в картці обладнання; передача на сторінці «Обладнання» одразу видна тут.</small></fieldset>
     <div class="grid2">${fNum('Мотогодини на початок обліку', 'motoStart', d.motoStart)}${fNum('Залишок пального на початок, л', 'fuelStart', d.fuelStart)}</div>` + fArea('Примітка', 'note', d.note, { rows: 2 });
   return page('Електрогенератор', form('genr', id, body, src ? { del: { t: 'Генератори', id, back: '#/cars' } } : {}) +
     (src ? (st => card('Обнулення лічильників', `<p class="small">Зараз: мотогодини <b>${fmtN(st.moto)}</b>, у баку <b>${fmtN3(st.bal)} л</b>.${src.resetDate ? ` Відлік іде після ${uaDate(src.resetDate)} (з ${fmtN(num(src.resetMoto))} год і ${fmtN3(num(src.resetFuel))} л). <button type="button" class="btn small ghost" data-act="genunreset" data-id="${esc(id)}">Скасувати обнулення</button>` : ''}</p>
@@ -302,8 +374,89 @@ FORMS.genr = async (d, id, f) => {
   if (!need(d, [['brand', 'марка']])) return;
   delete d.normfile; delete d.passfile;
   const src = get('Генератори', id) || {};
-  const row = await save('Генератори', { ...src, ...d, name: [d.brand, d.model].filter(Boolean).join(' '), id: id !== 'new' ? id : undefined });
+  const hv = String(d.holder || 'склад'), [ht, hid] = hv === 'склад' ? ['склад', ''] : [hv.slice(0, hv.indexOf(':')), hv.slice(hv.indexOf(':') + 1)];
+  delete d.holder;
+  const name = [d.brand, d.model].filter(Boolean).join(' ');
+  let eqId = d.eqId || '';
+  if (eqId === '__new') eqId = (await save('Обладнання', { name: 'Електрогенератор ' + name, serial: d.serialNo || '', invNo: '', method: '', condition: 'справне', holderType: 'склад', holderId: '', kit: '[]', note: 'створено з картки генератора' })).id;
+  const row = await save('Генератори', { ...src, ...d, eqId, carId: ht === 'авто' ? hid : '', name, id: id !== 'new' ? id : undefined });
+  const e = eqId && get('Обладнання', eqId);
+  if (e && ((e.holderType || 'склад') !== ht || (e.holderId || '') !== hid)) {
+    const date = today();
+    await save('Переміщення', { equipId: e.id, date, fromType: e.holderType || 'склад', fromId: e.holderId || '', fromName: e.holderName || '', toType: ht, toId: hid, receiverName: '', condition: e.condition || 'справне', note: 'змінено в картці генератора', authorId: ME.personId, status: 'підтверджено' });
+    await save('Обладнання', { ...e, holderType: ht, holderId: hid, holderName: '', handedAt: ht === 'працівник' ? date : '' });
+  }
   await formSlotFiles(f, 'Генератори', row.id, [['passfile', 'pass'], ['normfile', 'act']]);
   UI.dirty = false; savedMsg('Збережено');
   if (DLG.el) dlgDone(); else go('#/gen/' + row.id);
+};
+
+// ───────── передача автомобіля працівнику ─────────
+ROUTES.carhand = (cid, eid = 'new') => {
+  if (!isLead()) return denied();
+  const c = get('Авто', cid); if (!c) return notFound();
+  const src = eid !== 'new' ? get(CAR_EV, eid) : null, cur = carHolder(cid), odo = carOdo(c);
+  const d = src || { date: today(), km: odo || '', personId: '' };
+  const from = src ? src.fromId : (cur && cur.personId) || '';
+  const body = `<p class="small"><b>${esc(c.name)} ${esc(c.plate || '')}</b> · зараз: ${from ? esc(personName(from)) : 'не закріплено'}</p>` +
+    `<div class="grid2">${fInp('Дата передачі', 'date', d.date, { type: 'date', req: true })}${fSel('Кому передається (закріплюється)', 'personId', workerOpts(), d.personId, { none: '— не закріплено (повернуто) —' })}</div>` +
+    `<div class="grid2">${fNum('Пробіг на момент передачі, км', 'km', d.km)}${fNum('Пального в баку, л', 'fuelL', d.fuelL)}</div>` +
+    fArea('Стан, комплектність, зауваження', 'note', d.note, { rows: 2, ph: 'напр. без пошкоджень; аптечка, 2 вогнегасники, знак аварійної зупинки' });
+  return page('Передача автомобіля', form('carhand', cid + '|' + eid, body, src ? { del: { t: CAR_EV, id: eid, back: '#/car/' + cid } } : {}), '#/car/' + cid);
+};
+FORMS.carhand = async (d, id) => {
+  const [cid, eid] = id.split('|');
+  if (!need(d, [['date', 'дата']])) return;
+  const src = eid !== 'new' ? get(CAR_EV, eid) : {}, cur = carHolder(cid);
+  if (eid === 'new' && (cur ? cur.personId || '' : '') === (d.personId || '')) return toast(d.personId ? 'Авто вже закріплено за цим працівником' : 'Авто й так не закріплено');
+  await save(CAR_EV, { ...src, ...d, carId: cid, kind: 'передача', fromId: eid === 'new' ? (cur && cur.personId) || '' : src.fromId || '', by: src.by || ME.name, id: eid !== 'new' ? eid : undefined });
+  UI.dirty = false; savedMsg('Передачу зафіксовано');
+  if (DLG.el) dlgDone(); else go('#/car/' + cid);
+};
+
+// ───────── заміна масла генератора ─────────
+ROUTES.genoil = (gid, eid = 'new') => {
+  if (!canReport()) return denied();
+  const g = get('Генератори', gid); if (!g) return notFound();
+  const src = eid !== 'new' ? get(CAR_EV, eid) : null;
+  if (src && !isLead() && src.byId !== ME.personId) return denied();
+  const st = genState(g.id, addDays(today(), 1), '', 0);
+  const d = src || { date: today(), moto: st ? Math.round(st.moto) : '' };
+  const body = `<p class="small"><b>${esc(genTitle(g))}</b>${st ? ' · мотогодини зараз ' + fmtN(st.moto) : ''}</p>` +
+    `<div class="grid2">${fInp('Дата заміни', 'date', d.date, { type: 'date', req: true })}${fNum('Мотогодини на момент заміни', 'moto', d.moto)}</div>` +
+    fInp('Масло (марка, обʼєм)', 'oil', d.oil, { ph: 'напр. SAE 10W-30, 0,6 л' }) +
+    `<fieldset class="f"><legend>Наступна заміна</legend><div class="grid2">${fNum('На мотогодинах', 'nextMoto', d.nextMoto, { hint: 'зазвичай через 50–100 мотогод (за паспортом)' })}${fInp('Або до дати', 'nextDate', d.nextDate, { type: 'date' })}</div></fieldset>`;
+  return page('Заміна масла', form('genoil', gid + '|' + eid, body, src && isLead() ? { del: { t: CAR_EV, id: eid, back: '#/gen/' + gid } } : {}), '#/gen/' + gid);
+};
+FORMS.genoil = async (d, id) => {
+  const [gid, eid] = id.split('|');
+  if (!need(d, [['date', 'дата']])) return;
+  const src = eid !== 'new' ? get(CAR_EV, eid) : {};
+  await save(CAR_EV, { ...src, ...d, genId: gid, kind: 'масло', by: src.by || ME.name, byId: src.byId || ME.personId, id: eid !== 'new' ? eid : undefined });
+  UI.dirty = false; savedMsg('Заміну масла зафіксовано');
+  if (DLG.el) dlgDone(); else go('#/gen/' + gid);
+};
+
+// ───────── проблемні питання генератора ─────────
+ROUTES.gennote = (gid, eid = 'new') => {
+  if (!canReport()) return denied();
+  const g = get('Генератори', gid); if (!g) return notFound();
+  const src = eid !== 'new' ? get(CAR_EV, eid) : null;
+  if (src && !isLead() && src.byId !== ME.personId) return denied();
+  const d = src || { date: today() };
+  const body = `<p class="small"><b>${esc(genTitle(g))}</b></p>` + fInp('Дата', 'date', d.date, { type: 'date', req: true }) +
+    fArea('Проблемне питання', 'text', d.text, { rows: 3, ph: 'що несправно, що потребує уваги' }) +
+    (isLead() && src ? fChk('Вирішено', 'resolved', d.resolved) + fInp('Як вирішено', 'resolvedNote', d.resolvedNote) : '');
+  return page('Проблемне питання', form('gennote', gid + '|' + eid, body, src && isLead() ? { del: { t: CAR_EV, id: eid, back: '#/gen/' + gid } } : {}), '#/gen/' + gid);
+};
+FORMS.gennote = async (d, id) => {
+  const [gid, eid] = id.split('|');
+  if (!need(d, [['date', 'дата'], ['text', 'питання']])) return;
+  const src = eid !== 'new' ? get(CAR_EV, eid) : {};
+  const row = { ...src, ...d, genId: gid, kind: 'зауваження', by: src.by || ME.name, byId: src.byId || ME.personId, id: eid !== 'new' ? eid : undefined };
+  if (truthy(d.resolved) && !truthy(src.resolved)) Object.assign(row, { resolvedAt: today(), resolvedBy: ME.name });
+  if (!truthy(d.resolved) && 'resolved' in d) Object.assign(row, { resolvedAt: '', resolvedBy: '' });
+  await save(CAR_EV, row);
+  UI.dirty = false; savedMsg('Збережено');
+  if (DLG.el) dlgDone(); else go('#/gen/' + gid);
 };
