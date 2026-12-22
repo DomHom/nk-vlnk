@@ -87,6 +87,7 @@ function cfShowLogin(reauth) {
     <p class="small mute">Для відповідальних від замовника — корпоративна адреса @tsoua.com.</p></div>
     <div id="codebox" hidden><button class="btn wide" id="codelogin">Увійти за кодом на пошту</button>
     <p class="small mute">Для відповідальних від замовника — код прийде на корпоративну адресу.</p>
+    <p class="small mute" style="margin-top:14px"><a href="privacy.html" target="_blank" rel="noopener">Політика конфіденційності</a></p>
     <div id="codeform" hidden class="stack"><input id="codeemail" type="email" inputmode="email" autocomplete="email" placeholder="name@tsoua.com">
       <button class="btn small" id="codesend">Отримати код</button>
       <input id="codenum" inputmode="numeric" maxlength="6" placeholder="код з листа" hidden><button class="btn small primary" id="codeok" hidden>Увійти</button></div></div>
