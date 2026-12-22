@@ -1016,7 +1016,7 @@ ROUTES.idk = () => {
     `<div class="tw"><table class="idkprot">${thead}<tbody>${trs}</tbody></table></div>` +
     `<p class="small mute">«За рік» — сумарна річна доза без урахування фону. ${lead ? 'Натисніть на дозу, щоб внести або змінити її; ✎ — дані працівника для протоколу. ' : ''}Контрольний рівень — ${fmtN(lim)} мЗв/рік. До протоколу входять працівники категорії А (позначка в картці працівника, сертифікат RT або наявні записи ІДК).</p>` +
     (rows.some(r => r.sum > lim) ? `<p class="bad">⛔ Перевищено контрольний рівень: ${rows.filter(r => r.sum > lim).map(r => esc(shortName(r.pib))).join(', ')}</p>` : ''));
-  h += `<div class="row gap"><a class="btn primary" href="#/gen/idk">⬇ Експорт протоколу (.xlsx)</a>${lead ? '<a class="btn ghost" href="#/idkhdr">Реквізити протоколу</a>' : ''}</div>`;
+  h += `<div class="row gap"><a class="btn primary" href="#/gen/idk">⬇ Експорт протоколу (.xlsx)</a>${lead ? '<a class="btn ghost" href="#/idkhdr">Реквізити й копії протоколу</a>' : (Object.keys(idkProtFiles()).length ? '<a class="btn ghost" href="#/idkhdr">Копії протоколу</a>' : '')}</div>`;
   const cs = idkContracts(), cur = cs[0];
   const cItem = c => { const v = c.to ? validity(c.to) : null; return `<div class="item"><div class="row between"><b>Договір № ${esc(c.no || '—')}${c.date ? ' від ' + uaDate(c.date) : ''}</b>${v ? badge('дійсний ' + v.text, v.cls) : ''}</div>
     <span>Виконавець: ${esc(c.by || '—')}</span>${c.note ? `<span class="small mute">${esc(c.note)}</span>` : ''}
@@ -1062,10 +1062,10 @@ FORMS.idkcontract = async (d, id, f) => {
   a.push({ id: id !== 'new' ? id : uid(), no: d.no, date: d.date, by: d.by, to: d.to || '', note: d.note || '', ...fl });
   await saveSetting('idkcontracts', JSON.stringify(a)); UI.dirty = false; savedMsg('Договір збережено'); go('#/idk');
 };
-/** Копія договору ІДК: {name, mime, data}. */
+/** Файл, збережений у сховищі порталу за ключем (fileKey) або в демо (fileData): {name, mime, data}. */
 async function idkContractFile(c) {
-  if (c.fileData) { const [head, data] = c.fileData.split(','); return { name: c.fileName || 'Договір', mime: head.slice(5).replace(';base64', ''), data }; }
-  if (!c.fileKey) throw new Error('Копію договору не додано');
+  if (c.fileData) { const [head, data] = c.fileData.split(','); return { name: c.fileName || 'Документ', mime: head.slice(5).replace(';base64', ''), data }; }
+  if (!c.fileKey) throw new Error('Копію не додано');
   const hit = await IDB.get('files', c.fileKey); if (hit) return hit;
   if (!navigator.onLine) throw new Error('Файл ще не збережено на пристрої, а інтернету немає');
   const r = await cfKeyFetch(c.fileKey), f = { name: c.fileName || r.name, mime: r.mime, data: bytesToB64(r.buf) };
@@ -1128,14 +1128,77 @@ FORMS.idkinfo = async (d, pid) => {
   UI.dirty = false; savedMsg('Збережено'); go('#/idk');
 };
 ROUTES.idkhdr = () => {
-  if (!isLead()) return denied();
+  if (isVisitor()) return denied();
+  if (!isLead()) return page('Копії протоколу ІДК', idkProtCard(), '#/idk');
   const H = idkHdr();
   const body = fArea('Погоджено (ліворуч) — посада', 'apprL', H.apprL) + fInp('ПІБ', 'apprLName', H.apprLName) +
     fArea('Затверджую (праворуч) — посада', 'apprR', H.apprR) + fInp('ПІБ', 'apprRName', H.apprRName) +
     fInp('Назва в заголовку («…працівників категорії «А» …»)', 'subj', H.subj) +
     fInp('Підпис 1 — посада', 'resp', H.resp) + fInp('ПІБ', 'respName', H.respName) +
     fInp('Підпис 2 — посада', 'dep', H.dep) + fInp('ПІБ', 'depName', H.depName);
-  return page('Реквізити протоколу ІДК', form('idkhdr', 'h', body), '#/idk');
+  return page('Реквізити протоколу ІДК', form('idkhdr', 'h', body) + idkProtCard(), '#/idk');
+};
+// ── копії підписаних протоколів ІДК по роках (налаштування «idkprotfiles»: { рік: {fileKey|fileData, fileName, at, by} })
+const idkProtFiles = () => { try { return JSON.parse(setting('idkprotfiles', '{}')) || {}; } catch (e) { return {}; } };
+function idkProtCard() {
+  const m = idkProtFiles(), lead = isLead();
+  const ys = [...new Set([...idkYears(), ...Object.keys(m).map(Number)])].sort((a, b) => b - a);
+  return card('Копії підписаних протоколів ІДК', ys.map(y => { const r = m[y];
+    return `<div class="item"><div class="row between"><b>Протокол ІДК за ${y} рік</b>${r ? badge('📄 є копія', 'ok') : badge('копії немає', 'mute')}</div>
+      ${r ? `<span class="small ordername">📄 ${esc(r.fileName)}${r.at ? ` <span class="mute">· додано ${uaDate(r.at)}${r.by ? ', ' + esc(r.by) : ''}</span>` : ''}</span>
+      <div class="row gap order"><button type="button" class="btn small primary" data-act="idkpdl" data-y="${y}">⬇ Завантажити</button><a class="btn small ghost" href="#/idkpmail/${y}">✉ Надіслати</a>${navigator.canShare ? `<button type="button" class="btn small ghost" data-act="idkpshare" data-y="${y}">↗ Поділитися</button>` : ''}` : '<div class="row gap order">'}
+      ${lead ? `<label class="btn small ${r ? 'ghost' : 'primary'} upl">${r ? 'Замінити копію' : '⬆ Додати копію (PDF / фото)'}<input type="file" accept="application/pdf,image/*" data-idkprotup="${y}"></label>` : ''}</div></div>`; }).join('') +
+    '<p class="small mute">Скан підписаного протоколу зберігається на Google Диску в теці «Сформовані документи / Протоколи ІДК». Для додавання потрібен інтернет.</p>');
+}
+document.addEventListener('change', async e => {
+  const inp = e.target.closest && e.target.closest('input[data-idkprotup]'); if (!inp || !inp.files[0]) return;
+  const y = inp.dataset.idkprotup, file = inp.files[0]; inp.value = '';
+  try {
+    const x = await readFileForUpload(file), m = idkProtFiles();
+    const name = safeFile(`Протокол ІДК за ${y} рік`) + ((x.name.match(/\.[A-Za-z0-9]{2,5}$/) || [''])[0]);
+    if (MODE === 'demo') m[y] = { fileName: x.name, fileData: 'data:' + x.mime + ';base64,' + x.data, at: today(), by: meShort() };
+    else {
+      if (!navigator.onLine) return toast('Щоб додати копію протоколу, потрібен інтернет');
+      toast('Завантажую копію протоколу…');
+      const key = await cfPutGen(['Сформовані документи', 'Протоколи ІДК'], name, b64ToBytes(x.data), x.mime);
+      await IDB.putMany('files', [[key, { name, mime: x.mime, data: x.data }]]);
+      m[y] = { fileKey: key, fileName: name, at: today(), by: meShort() };
+    }
+    await saveSetting('idkprotfiles', JSON.stringify(m)); savedMsg('Копію протоколу за ' + y + ' рік збережено'); render();
+  } catch (err) { toast('Копію не додано: ' + err.message); }
+});
+ACTS.idkpdl = async d => {
+  try { toast('Готую файл…'); const f = await idkContractFile(idkProtFiles()[d.y] || {}); const r = await saveFile(f.name, fileToBlob(f)); toast(r === 'declined' ? 'Збереження скасовано' : 'Завантажено: ' + f.name); }
+  catch (e) { toast('Не вдалося: ' + e.message); }
+};
+ACTS.idkpshare = async d => {
+  try {
+    const f = await idkContractFile(idkProtFiles()[d.y] || {});
+    const file = new File([fileToBlob(f)], f.name, { type: f.mime });
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) return toast('Цей пристрій не підтримує надсилання файлів — скористайтеся «Завантажити»');
+    await navigator.share({ files: [file], title: f.name });
+  } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+};
+ROUTES.idkpmail = y => {
+  if (isVisitor()) return denied();
+  const r = idkProtFiles()[y]; if (!r) return notFound();
+  const me = get('Персонал', ME.personId) || {};
+  let h = card('Протокол ІДК за ' + esc(y) + ' рік', kv([['Файл', esc(r.fileName || '—')], ['Додано', r.at ? uaDate(r.at) + (r.by ? ', ' + esc(r.by) : '') : '']]));
+  h += card('Надіслати', form('idkpmail', y, emailField('Email, на який надіслати', (UI.draft['idkpmail:' + y] || {}).email || me.email || ME.email || '') + '<p class="small mute">Копію протоколу буде надіслано вкладенням.</p>', { submit: '✉ Надіслати' }));
+  return page('Надіслати протокол ІДК', h, '#/idkhdr');
+};
+FORMS.idkpmail = async (d, y) => {
+  const r = idkProtFiles()[y]; if (!r) return;
+  const email = normEmails(d.email);
+  if (!email) return toast('Вкажіть коректний email (кілька адрес — через кому)');
+  const subj = `Протокол ІДК ${idkHdr().subj} за ${y} рік`;
+  if (MODE === 'demo') { UI.dirty = false; await ask(`ДЕМО: у робочій версії «${subj}» буде надіслано на ${email} вкладенням.`, 'Зрозуміло', 'Закрити'); return go('#/idkhdr'); }
+  if (!r.fileKey) return toast('Копію протоколу не додано');
+  if (!navigator.onLine) return toast('Потрібен інтернет');
+  toast('Надсилаю…');
+  const res = await api({ action: 'mailfiles', email, subject: subj, text: subj + '. Копія протоколу — у вкладенні.', files: [{ key: r.fileKey, name: r.fileName }] }, 120000).catch(x => ({ ok: false, error: x.message }));
+  if (!res.ok) return toast('Не надіслано: ' + res.error);
+  UI.dirty = false; savedMsg('Протокол надіслано на ' + res.to); go('#/idkhdr');
 };
 FORMS.idkhdr = async d => {
   const m = {}; Object.keys(IDK_HDR).forEach(k => (m[k] = d[k] ?? ''));
