@@ -1276,7 +1276,59 @@ ROUTES.person = id => {
   const pp = ppeOf(id);
   if (pp.length || p.clothSize || p.shoeSize) h += card('ЗІЗ', `<details class="fold"><summary><span>${ppeCounts(pp)}</span><span class="small mute">детальніше</span></summary><p class="small">${sizesLine(p)}</p>` + (pp.filter(x => x.st.cls !== 'ok').map(x => ppeRow(x, id)).join('') || '<p class="small mute">Усі ЗІЗ в нормі</p>') + '</details>',
     isLead() ? `<a class="small" href="#/ppeissue/${esc(id)}">Видати ›</a>` : `<a class="small" href="#/ppe">ЗІЗ ›</a>`);
+  // вкладки: «Загальне» — усе вище, «Освіта» — керівник і сам працівник
+  if (lead || id === ME.personId) {
+    const cur = UI.ptab === 'edu' ? 'edu' : 'main';
+    const nav = `<nav class="subtabs" aria-label="Вкладки працівника">${[['main', 'Загальне'], ['edu', 'Освіта']].map(([k, n]) => `<button type="button" class="${k === cur ? 'on' : ''}" data-act="ptab" data-v="${k}"${k === cur ? ' aria-current="page"' : ''}>${n}</button>`).join('')}</nav>`;
+    h = nav + (cur === 'edu' ? eduTab(p) : h);
+  }
   return page(p.role === 'відвідувач' ? 'Відповідальний від замовника' : 'Працівник', h, p.role === 'відвідувач' ? '#/visitors' : '#/staff');
+};
+ACTS.ptab = d => { UI.ptab = d.v; render(); };
+
+// ───────── освіта працівника (таблиця «Освіта»: рядок на кожен навчальний заклад) ─────────
+const EDU_LEVELS = ['базова середня', 'повна загальна середня', 'професійно-технічна', 'фахова передвища (молодший спеціаліст)', 'вища — молодший бакалавр', 'вища — бакалавр', 'вища — спеціаліст', 'вища — магістр', 'післядипломна', 'інша'];
+const EDU_FORMS = ['денна', 'заочна', 'вечірня', 'дистанційна', 'екстернат'];
+const EDU_DOCS = ['диплом', 'атестат', 'свідоцтво', 'посвідчення', 'сертифікат'];
+const eduOf = pid => all('Освіта').filter(e => e.personId === pid).sort((a, b) => String(b.gradYear || '').localeCompare(String(a.gradYear || '')));
+function eduTab(p) {
+  const lead = isLead(), list = eduOf(p.id);
+  const items = list.map(e => card(esc(e.institution || 'Навчальний заклад'), kv([
+    ['Рівень освіти', esc(e.level || '')], ['Рік закінчення', esc(e.gradYear || '')], ['Спеціальність', esc(e.specialty || '')],
+    ['Кваліфікація', esc(e.qualification || '')], ['Форма навчання', esc(e.studyForm || '')],
+    ['Документ', [e.docKind, e.docSeries ? 'серія ' + e.docSeries : '', e.docNo ? '№ ' + e.docNo : '', e.docDate ? 'від ' + uaDate(e.docDate) : ''].filter(Boolean).map(esc).join(' ')],
+    ['Примітка', esc(e.note || '')]
+  ]) + slotDocBlock('Освіта', e, 'file', 'Копія документа'), lead ? `<a class="small" href="#/eduform/${esc(e.id)}">Редагувати</a>` : '')).join('');
+  return card('Освіта · ' + esc(p.pib), list.length ? `<p class="small">${list.length === 1 ? '1 запис' : list.length + ' записи(-ів)'}. Найвищий рівень: <b>${esc(eduTop(list) || '—')}</b></p>` : empty('Освіту не внесено'),
+    lead ? `<a class="small" href="#/eduform/new/${esc(p.id)}">+ додати</a>` : '') + items +
+    '<p class="small mute">Бачать керівник і сам працівник. Копія документа (PDF або фото) зберігається на Google Диску в папці «Освіта».</p>';
+}
+const eduTop = list => list.map(e => e.level).filter(Boolean).sort((a, b) => EDU_LEVELS.indexOf(b) - EDU_LEVELS.indexOf(a))[0] || '';
+ROUTES.eduform = (id = 'new', pid) => {
+  if (!isLead()) return denied();
+  const src = id !== 'new' ? get('Освіта', id) : null;
+  if (id !== 'new' && !src) return notFound();
+  const d = src || { personId: pid || '', docKind: 'диплом', studyForm: 'денна' };
+  const body = fSel('Працівник', 'personId', staffOpts(), d.personId, { req: true, none: '—' }) +
+    fSel('Рівень освіти', 'level', EDU_LEVELS, d.level, { req: true, none: '—' }) +
+    fInp('Навчальний заклад', 'institution', d.institution, { req: true, ph: 'повна назва закладу' }) +
+    `<div class="grid2">${fInp('Рік закінчення', 'gradYear', d.gradYear, { mode: 'numeric', ph: 'напр. 2008' })}${fSel('Форма навчання', 'studyForm', EDU_FORMS, d.studyForm, { none: '—' })}</div>
+     ${fInp('Спеціальність', 'specialty', d.specialty)}
+     ${fInp('Кваліфікація', 'qualification', d.qualification)}
+     <div class="grid2">${fSel('Документ', 'docKind', EDU_DOCS, d.docKind, { none: '—' })}${fInp('Дата видачі', 'docDate', d.docDate, { type: 'date' })}</div>
+     <div class="grid2">${fInp('Серія', 'docSeries', d.docSeries)}${fInp('Номер', 'docNo', d.docNo)}</div>
+     ${fArea('Примітка', 'note', d.note, { rows: 2 })}
+     ${slotInput('eduFile', 'Копія документа (PDF або фото)', src, 'file')}`;
+  return page('Освіта', form('edu', id, body, src ? { del: { t: 'Освіта', id, back: '#/person/' + d.personId } } : {}), d.personId ? '#/person/' + d.personId : '#/staff');
+};
+FORMS.edu = async (d, id, f) => {
+  if (!need(d, [['personId', 'працівник'], ['level', 'рівень освіти'], ['institution', 'навчальний заклад']])) return;
+  d.gradYear = String(d.gradYear || '').replace(/\D/g, '').slice(0, 4);
+  delete d.eduFile;
+  const src = id !== 'new' ? get('Освіта', id) : {};
+  const row = await save('Освіта', { ...src, ...d, id: id !== 'new' ? id : undefined });
+  await formSlotFiles(f, 'Освіта', row.id, [['eduFile', 'file']]);
+  UI.dirty = false; UI.ptab = 'edu'; savedMsg('Освіту збережено'); go('#/person/' + d.personId);
 };
 
 ROUTES.personform = (id = 'new', kind) => {
