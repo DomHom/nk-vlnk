@@ -117,14 +117,14 @@ const objProtos = oid => protoRows().filter(p => p.objectId === oid).sort((a, b)
 function sapReqMark(t) {
   const on = truthy(t.sapReq), lead = isLead();
   const tip = on ? 'Заявку на шляхівку створено в SAP' + (t.sapReqAt ? ' ' + uaDate(String(t.sapReqAt).slice(0, 10)) : '') + (t.sapReqBy ? ' · ' + t.sapReqBy : '') : 'Заявку на шляхівку в SAP ще не створено';
-  return `<span class="sapreq${on ? ' on' : ''}${lead ? '' : ' ro'}"${lead ? ` role="checkbox" tabindex="0" aria-checked="${on}" data-act="sapreq" data-id="${esc(t.id)}"` : ''} title="${esc(tip)}">${on ? '☑' : '☐'} SAP</span>`;
+  return `<span class="sapreq${on ? ' on' : ''}${lead ? '' : ' ro'}"${lead ? ` role="checkbox" tabindex="0" aria-checked="${on}" data-act="sapreq" data-id="${esc(t.id)}"` : ''} title="${esc(tip)}">${on ? '☑' : '☐'} Шляхівка</span>`;
 }
 ACTS.sapreq = async d => {
   if (!isLead()) return;
   const t = get('Завдання', d.id); if (!t) return;
   const on = !truthy(t.sapReq);
   await save('Завдання', { ...t, sapReq: on, sapReqAt: on ? new Date().toISOString() : '', sapReqBy: on ? (ME.name || '') : '' });
-  toast(on ? 'Відмічено: заявку на шляхівку створено в SAP' : 'Відмітку SAP знято'); render();
+  toast(on ? 'Відмічено: заявку на шляхівку створено в SAP' : 'Відмітку «Шляхівка» знято'); render();
 };
 ACTS.protopick = d => {
   const t = get('Завдання', d.id); if (!t) return;
