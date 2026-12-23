@@ -990,13 +990,18 @@ const idkInfo = pid => idkInfoAll()[pid] || {};
 /** ПІБ для протоколу: прізвище великими літерами. */
 const pibCaps = s => { const a = String(s || '').trim().split(/\s+/); if (!a[0]) return ''; a[0] = a[0].toUpperCase(); return a.join(' '); };
 const idkYears = () => { const Y = +today().slice(0, 4); const ys = new Set([Y]); staff().concat([{ id: IDK_FON }]).forEach(p => Object.keys(idkData(p.id)).forEach(k => ys.add(+k.slice(0, 4)))); return [...ys].sort((a, b) => b - a); };
+/** Номер дозиметра з приміток до квартальних доз (так його вносили до появи поля в «✎»): найпізніший квартал року, де примітка — номер. */
+function idkDosFromNotes(d, y) {
+  for (const q of [4, 3, 2, 1]) { const m = String((d[idkKey(y, q)] || {}).note || '').match(/(?:№\s*)?(\d{5,10})/); if (m) return m[1]; }
+  return '';
+}
 /** Рядки протоколу за рік: працівники категорії А + ФОН. */
 function idkRows(y) {
   const ppl = staff().filter(p => p.role !== 'відвідувач' && (idkNeeded(p.id) || [1, 2, 3, 4].some(q => idkData(p.id)[idkKey(y, q)])))
     .sort((a, b) => String(a.pib).localeCompare(String(b.pib), 'uk'));
-  const rows = ppl.map(p => { const i = idkInfo(p.id), d = idkData(p.id); return { id: p.id, pib: p.pib, birth: p.birthDate || i.birth || '', place: i.place || '', posada: i.posada || p.posada || '', dos: i.dos || '', q: [1, 2, 3, 4].map(q => d[idkKey(y, q)]), sum: idkYearSum(p.id, y) }; });
+  const rows = ppl.map(p => { const i = idkInfo(p.id), d = idkData(p.id); return { id: p.id, pib: p.pib, birth: p.birthDate || i.birth || '', place: i.place || '', posada: i.posada || p.posada || '', dos: i.dos || idkDosFromNotes(d, y), q: [1, 2, 3, 4].map(q => d[idkKey(y, q)]), sum: idkYearSum(p.id, y) }; });
   const fi = idkInfo(IDK_FON), fd = idkData(IDK_FON);
-  return { rows, fon: { id: IDK_FON, dos: fi.dos || '', q: [1, 2, 3, 4].map(q => fd[idkKey(y, q)]), sum: idkYearSum(IDK_FON, y) } };
+  return { rows, fon: { id: IDK_FON, dos: fi.dos || idkDosFromNotes(fd, y), q: [1, 2, 3, 4].map(q => fd[idkKey(y, q)]), sum: idkYearSum(IDK_FON, y) } };
 }
 ROUTES.idk = () => {
   if (isVisitor()) return denied();
@@ -1117,7 +1122,7 @@ ROUTES.idkinfo = pid => {
   const body = `<div class="note">${esc(p.pib)}${p.posada ? ' · ' + esc(p.posada) : ''}</div>` +
     (fon ? '' : `<div class="grid2">${fInp('Дата народження', 'birth', p.birthDate || i.birth || '', { type: 'date', hint: 'зберігається в картці працівника' })}${fInp('Посада в протоколі (якщо відрізняється)', 'posada', i.posada || '')}</div>` +
       fInp('Місце проживання', 'place', i.place || '')) +
-    fInp('Номер дозиметра', 'dos', i.dos || '');
+    fInp('Номер дозиметра', 'dos', i.dos || idkDosFromNotes(idkData(pid), +today().slice(0, 4)) || '');
   return page('ІДК · дані працівника', form('idkinfo', pid, body), '#/idk');
 };
 FORMS.idkinfo = async (d, pid) => {
