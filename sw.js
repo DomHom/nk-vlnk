@@ -1,8 +1,8 @@
 /* Service worker: застосунок відкривається і працює без інтернету */
-const CACHE = 'nk-vlnk-v1.9.77';
+const CACHE = 'nk-vlnk-v1.9.78';
 const SHELL = [
   './', 'index.html', 'app.css', 'config.js', 'manifest.webmanifest',
-  'js/core.js', 'js/ui.js', 'js/cf.js', 'js/m365.js', 'js/views-work.js', 'js/views-data.js', 'js/views-vac.js', 'js/views-ppe.js', 'js/views-brief.js', 'js/docs.js', 'js/views-tabel.js', 'js/views-cars.js', 'js/views-stock.js', 'js/views-msexport.js', 'js/views-templates.js', 'js/views-mail.js', 'js/views-bday.js', 'js/views-migrate.js', 'js/views-yearplan.js', 'js/demo.js', 'templates/tabel.xlsx', 'templates/cust_report.xlsx', 'templates/cust_tabel.xlsx', 'templates/cust_mach.xlsx', 'templates/pmm_sheet.xlsx', 'templates/pmm_act.docx', 'templates/mat_film.docx', 'templates/mat_chem.docx',
+  'js/core.js', 'js/ui.js', 'js/cf.js', 'js/m365.js', 'js/views-work.js', 'js/views-data.js', 'js/views-vac.js', 'js/views-ppe.js', 'js/views-brief.js', 'js/docs.js', 'js/views-tabel.js', 'js/views-cars.js', 'js/views-stock.js', 'js/views-msexport.js', 'js/views-templates.js', 'js/views-mail.js', 'js/views-bday.js', 'js/views-migrate.js', 'js/views-oldimport.js', 'js/views-yearplan.js', 'js/demo.js', 'templates/tabel.xlsx', 'templates/cust_report.xlsx', 'templates/cust_tabel.xlsx', 'templates/cust_mach.xlsx', 'templates/pmm_sheet.xlsx', 'templates/pmm_act.docx', 'templates/mat_film.docx', 'templates/mat_chem.docx',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png', 'icons/logo.png'
 ];
 const LIBS = ['https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'];
