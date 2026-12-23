@@ -1048,7 +1048,11 @@ function pmmData(t) {
     const g = get('Генератори', gid) || { name: '—' };
     const days = {}, refs = {};
     by[gid].forEach(r => {
-      const nr = genNorm(g, r.date), h = num(r.genHours), cons = h * nr;
+      const nr = genNorm(g, r.date), h = num(r.genHours);
+      // витрата — як у формі звіту (genDay): з «чистим нулем», щоб залишок у документах збігався з «Залишком після роботи»
+      const ref0 = r.genRefuel === '' || r.genRefuel == null ? h * nr : num(r.genRefuel);
+      const xd = h ? genDay(gid, h, ref0, r.date, r.id, num(r.updatedAt) || Infinity) : null;
+      const cons = xd ? xd.cons : h * nr;
       const d = days[r.date] = days[r.date] || { date: r.date, hours: 0, used: 0 };
       d.hours += h; d.used += cons;
       const ref = r.genRefuel === '' || r.genRefuel == null ? cons : num(r.genRefuel);
