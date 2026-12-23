@@ -10,7 +10,7 @@ const NEED_API = '1.9.0';
 const CORP_RE = /@([a-z0-9-]+\.)*tsoua\.com$/i; // корпоративні адреси
 /** Що нового — показується один раз після оновлення (коротко, для працівників). */
 const CHANGES = {
-  '1.9.77': ['Картка працівника: ідентифікаційний код (РНОКПП, 10 цифр; бачать керівник і сам працівник)'],
+  '1.9.77': ['Картка працівника: ідентифікаційний код (РНОКПП, 10 цифр)', 'Особисті дані (ідентифікаційний код, місце проживання, дані для ІДК) сервер надсилає лише керівнику і самій людині'],
   '1.9.76': ['Картка працівника: місце проживання (бачать керівник і сам працівник); спільне з протоколом ІДК'],
   '1.9.75': ['ІДК: номер дозиметра в протоколі та експорті береться також із приміток до квартальних доз, якщо в даних працівника (✎) його не вказано'],
   '1.9.74': ['Виправлено: знову працюють кнопки формування документів (експорт протоколу ІДК, журнали, табелі, акти палива тощо); картка генератора — за новою адресою'],
@@ -477,7 +477,9 @@ async function sync(manual) {
     const ob = await IDB.getAll('outbox');
     const dedup = new Map();
     ob.values.forEach(c => dedup.set(c.t + '|' + c.r.id, c));
-    const since = Number(await IDB.get('meta', 'since') || 0);
+    // одноразове повне оновлення: прибирає з пристрою чужі особисті дані, отримані до 1.9.77
+    const privFix = ME && ME.role !== 'керівник' && LS.get('privfix') !== '1';
+    const since = privFix ? 0 : Number(await IDB.get('meta', 'since') || 0);
     const res = await api({ action: 'sync', since, changes: [...dedup.values()] });
     if (!res.ok) {
       if (res.error === 'SETUP') { DB.error = 'Сайт SharePoint ще не налаштовано'; location.hash = '#/m365'; return; }
@@ -509,6 +511,7 @@ async function sync(manual) {
     await IDB.putMany('rows', entries);
     DB.lastSync = Date.now();
     await IDB.putMany('meta', [['since', since2], ['lastSync', DB.lastSync]]);
+    if (privFix) LS.set('privfix', '1'); // решту сторінок підтягне звичайна синхронізація
     DB.pending = rest.values.length;
     if (res.user) { ME = { ...ME, ...res.user }; LS.set('user', JSON.stringify(ME)); }
     if (res.access) { DB.access = res.access; LS.set('access', JSON.stringify(res.access)); }
