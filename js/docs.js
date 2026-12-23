@@ -2,6 +2,7 @@
 'use strict';
 
 const EXCEL_URLS = [
+  'js/lib/exceljs.min.js', // власна копія — корпоративна мережа може блокувати cdnjs
   'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
   'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'
 ];

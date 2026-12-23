@@ -36,7 +36,7 @@ const TPL_KINDS = ['Акт', 'Протокол', 'Інше'];
 const TPL_COMMON_FIELDS = 'today, todayWords, year, objectName, objectShort, customer, customerSign, contact, contactPos, soOrder, soSubOrder, icp, from, to, period, brigade, leader, methods, workType, diameters, requestNo, orderNo, orderDate, car, lab, headPosition, headName; список w: n, pib, short, posada, tabNo';
 
 // ───────── бібліотеки ─────────
-const ZIP_URLS = ['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'];
+const ZIP_URLS = ['js/lib/jszip.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'];
 function loadZip() {
   if (window.JSZip) return Promise.resolve();
   return ZIP_URLS.reduce((p, url) => p.catch(() => new Promise((res, rej) => {
@@ -257,10 +257,23 @@ async function tplBytes(code) {
     try { await IDB.putMany('files', [[own.fileKey, { name: f.name, mime: f.mime, data: bytesToB64(f.buf) }]]); } catch (e) { /* кеш не обовʼязковий */ }
     return { buf: f.buf, ext: own.ext || tplStd(code).ext, own };
   }
-  const s = tplStd(code);
-  const r = await fetch('templates/' + code + '.' + s.ext, { cache: 'no-cache' });
-  if (!r.ok) throw new Error('немає стандартного шаблону ' + code + ' (' + r.status + ')');
+  const s = tplStd(code), fn = code + '.' + s.ext;
+  // стандартні шаблони — з js/tpl-pack.js (скрипт проходить через корпоративну мережу, файли .xlsx/.docx — не завжди)
+  try { await loadTplPack(); } catch (e) { /* спробуємо окремий файл */ }
+  if (window.TPL_PACK && window.TPL_PACK[fn]) return { buf: b64ToBytes(window.TPL_PACK[fn]).buffer, ext: s.ext, own: null };
+  let r = null;
+  try { r = await fetch('templates/' + fn, { cache: 'no-cache' }); } catch (e) { r = null; }
+  if (!r || !r.ok) throw new Error('немає стандартного шаблону ' + code + (r ? ' (' + r.status + ')' : ' — мережа не пропускає файл'));
   return { buf: await r.arrayBuffer(), ext: s.ext, own: null };
+}
+let TPL_PACK_P = null;
+function loadTplPack() {
+  if (window.TPL_PACK) return Promise.resolve();
+  return TPL_PACK_P || (TPL_PACK_P = new Promise((ok, bad) => {
+    const sc = document.createElement('script'); sc.src = 'js/tpl-pack.js?v=' + VER;
+    sc.onload = () => ok(); sc.onerror = () => { TPL_PACK_P = null; bad(new Error('шаблони не завантажились')); };
+    document.head.appendChild(sc);
+  }));
 }
 
 // ───────── збереження сформованих файлів ─────────
