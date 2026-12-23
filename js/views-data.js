@@ -1246,7 +1246,7 @@ ROUTES.person = id => {
     ...(vis ? [] : [['Графік', p.schedule === '11' ? '11 год (07:00–19:00)' : '8 год (08:00–17:00)'],
       ['Водій', truthy(p.isDriver) ? 'так' : ''], ['Посвідчення водія', esc(p.driverLicense) + (p.licenseTo ? ' · ' + validity(p.licenseTo).text : '')],
       ['Допуск до авто', arr(p.carAccess).map(c => esc(carName(c))).join(', ')],
-      ...(isLead() ? [['Дата народження', p.birthDate ? uaDate(p.birthDate) : '']] : []), ...(isLead() || id === ME.personId ? [['Місце проживання', esc(p.residence || idkInfo(id).place || '')]] : []), ['Працевлаштований', p.hireDate ? uaDate(p.hireDate) : ''], ['Стаж на підприємстві', esc(seniority(p.hireDate))],
+      ...(isLead() ? [['Дата народження', p.birthDate ? uaDate(p.birthDate) : '']] : []), ...(isLead() || id === ME.personId ? [['Місце проживання', esc(p.residence || idkInfo(id).place || '')], ['Ідентифікаційний код', esc(p.ipn || '')]] : []), ['Працевлаштований', p.hireDate ? uaDate(p.hireDate) : ''], ['Стаж на підприємстві', esc(seniority(p.hireDate))],
       ['Працює за фахом з', p.profSince ? uaDate(p.profSince) : ''], ['Стаж за професією', esc(seniority(p.profSince))]]),
     ['Примітка', esc(p.note)]
   ]) + (lead ? `<div class="row gap"><a class="btn ghost" href="#/personform/${esc(id)}">Редагувати</a><a class="btn ghost" href="#/invite/${esc(id)}">🔑 Запросити / змінити email і код</a></div><p class="small">Вхід у портал: ${loginBadge(p)}</p>` : '') + (p.role === 'відвідувач' ? '<p class="small mute">Відповідальний від замовника — не входить до персоналу лабораторії, має доступ лише на перегляд.</p>' : ''));
@@ -1294,6 +1294,7 @@ ROUTES.personform = (id = 'new', kind) => {
      ${fSel('Графік роботи', 'schedule', [['8', '8 год (08:00–17:00)'], ['11', '11 год (07:00–19:00)']], d.schedule)}
      <div class="grid2">${fInp('Дата народження', 'birthDate', d.birthDate, { type: 'date', hint: 'для протоколу ІДК (рік) і привітань (лише день і місяць)' })}${fChk('Не показувати день народження колегам', 'hideBirthday', d.hideBirthday)}</div>
      ${fInp('Місце проживання', 'residence', d.residence != null && d.residence !== '' ? d.residence : (idkInfo(d.id || '').place || ''), { ph: 'область, населений пункт', hint: 'для протоколу ІДК; бачать керівник і сам працівник' })}
+     ${fInp('Ідентифікаційний код (РНОКПП)', 'ipn', d.ipn, { mode: 'numeric', ph: '10 цифр', hint: 'бачать керівник і сам працівник' })}
      <div class="grid2">${fInp('Працевлаштований (дата прийняття на роботу)', 'hireDate', d.hireDate, { type: 'date' })}${fSel('Стать (для табеля)', 'sex', [['ч', 'чоловіча'], ['ж', 'жіноча']], d.sex || 'ч')}${fInp('Працює за фахом з', 'profSince', d.profSince, { type: 'date', hint: 'дата, з якої працює за професією' })}</div>
      ${fNum('Норма відпустки, днів', 'vacDays', d.vacDays, { ph: setting('vacDaysDefault', '24') })}
      <fieldset class="f"><legend>Відсутність (лікарняний, ЗСУ, навчання)</legend><div class="grid3">${fSel('Причина', 'absence', ABSENCES, d.absence, { none: '— на роботі —' })}${fInp('З', 'absenceFrom', d.absenceFrom, { type: 'date' })}${fInp('По', 'absenceTo', d.absenceTo, { type: 'date', hint: 'порожньо — до зміни' })}</div><small class="mute">Щорічні відпустки за графіком враховуються автоматично.</small></fieldset>
@@ -1306,6 +1307,7 @@ ROUTES.personform = (id = 'new', kind) => {
 };
 FORMS.person = async (d, id) => {
   if (!need(d, [['pib', 'ПІБ']])) return;
+  if ('ipn' in d) { d.ipn = String(d.ipn || '').replace(/\s+/g, ''); if (d.ipn && !/^\d{10}$/.test(d.ipn)) return toast('Ідентифікаційний код має складатися з 10 цифр'); }
   d.email = String(d.email || '').trim().toLowerCase();
   // email потрібен лише для входу в портал; без нього людина є в довідниках, але увійти не може
   if (d.email && all('Персонал').some(p => p.id !== id && String(p.email || '').trim().toLowerCase() === d.email)) return toast('Такий email вже є');
