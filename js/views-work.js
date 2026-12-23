@@ -95,7 +95,7 @@ function taskItem(t) {
   const href = isLead() ? '#/taskform/' + t.id : '#/tobj/' + t.id;
   const plan = planOf(t);
   return `<div class="item"><a class="item-link" href="${href}">
-    <div class="row between"><b>${esc(o ? o.short : taskLabel(t))}</b>${o && !isVisitor() ? sapReqMark(t) : ''}${badge(esc(status), st)}</div>
+    <div class="row between"><b${o && !isVisitor() && truthy(t.sapReq) ? ' class="sapname"' : ''}>${esc(o ? o.short : taskLabel(t))}</b>${o && !isVisitor() ? sapReqMark(t) : ''}${badge(esc(status), st)}</div>
     ${t.dateFrom ? `<div class="tdrow"><div class="tdmain">${taskDates(t)}${o ? repBtn(t) : ''}</div>${isLead() && o ? objDocsBtn(t) + pmmBtn(t) + matBtn(t) : ''}</div>` : taskDates(t)}
     ${!o && taskExtra(t).settlement ? `<span class="small">📍 ${esc(taskExtra(t).settlement)}</span>` : ''}
     ${objMeta(o)}
