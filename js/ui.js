@@ -383,9 +383,35 @@ function initUpdates(reg) {
   // перевірка оновлень: при поверненні в застосунок і кожні 30 хв
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && navigator.onLine) reg.update().catch(() => {}); if (UPD.worker && document.visibilityState === 'visible') { UPD.hidden = false; showUpdateBar(); } });
   setInterval(() => { if (navigator.onLine) reg.update().catch(() => {}); }, 30 * 60 * 1000);
+  setTimeout(() => checkStale(reg), 20000);
 }
+/** Якщо на сайті новіша версія, а оновлення не встановилось (мережа блокує частину файлів) — запропонувати примусове оновлення. */
+async function checkStale(reg) {
+  if (!navigator.onLine || UPD.worker || (reg && (reg.installing || reg.waiting))) return;
+  try {
+    const t = await (await fetch('sw.js?t=' + Date.now(), { cache: 'no-store' })).text();
+    const m = t.match(/nk-vlnk-v([\d.]+)/); const live = m && m[1];
+    if (!live || verCmp(live, VER) <= 0) return;
+    UPD.stale = live; UPD.hidden = false; showUpdateBar();
+  } catch (e) { /* немає звʼязку */ }
+}
+const verCmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d; } return 0; };
+/** Примусове оновлення: прибрати офлайн-копію застосунку (дані й вхід лишаються) і завантажити портал заново. */
+ACTS.hardupd = async () => {
+  if (UI.dirty && !await ask('Є незбережена форма — після оновлення введене зникне. Оновити зараз?', 'Оновити')) return;
+  toast('Оновлюю портал…');
+  try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { /* */ }
+  try { const ks = await caches.keys(); await Promise.all(ks.filter(k => k !== 'vlnk-push').map(k => caches.delete(k))); } catch (e) { /* */ }
+  LS.set('seenVer', LS.get('seenVer') || VER);
+  location.replace(location.pathname + '?u=' + Date.now() + location.hash);
+};
 function showUpdateBar() {
   let bar = $('#updbar');
+  if (!UPD.hidden && !UPD.worker && UPD.stale) {
+    if (!bar) { bar = document.createElement('div'); bar.id = 'updbar'; bar.setAttribute('role', 'status'); document.body.appendChild(bar); }
+    bar.innerHTML = `<span>🔄 На сайті версія ${esc(UPD.stale)}, у вас ${esc(VER)}</span><button class="btn small primary" data-act="hardupd">Оновити</button>`;
+    return;
+  }
   if (UPD.hidden || !UPD.worker) { if (bar) bar.remove(); return; }
   if (!bar) { bar = document.createElement('div'); bar.id = 'updbar'; bar.setAttribute('role', 'status'); document.body.appendChild(bar); }
   bar.innerHTML = `<span>🔄 Доступна нова версія порталу</span><button class="btn small primary" data-act="updnow">Оновити</button><button class="btn small ghost" data-act="updlater">Пізніше</button>`;
@@ -868,7 +894,7 @@ ROUTES.settings = () => {
     const keys = [['labName', 'Назва підрозділу'], ['orgName', 'Назва підприємства'], ['headPosition', 'Посада керівника'], ['headName', 'ПІБ керівника (для підписів)'], ['rtNormHours', 'Запасна норма люд-год RT на 1 стик (якщо для діаметра немає норми)'], ['vacDaysDefault', 'Норма щорічної відпустки, календ. днів'], ['baseName', 'Населений пункт бази (для СЗ, напр. «с. Юрівка»)'], ['docsEmail', 'Email для СЗ і відомостей на вахту'], ['lodgingPrice', 'Вартість проживання за замовчуванням, грн/добу']];
     h += card('Параметри лабораторії', form('settings', '', keys.map(([k, l]) => fInp(l, k, setting(k), ['rtNormHours', 'vacDaysDefault', 'lodgingPrice'].includes(k) ? { type: 'number', step: 'any', mode: 'decimal' } : {})).join('')));
   }
-  h += card('', `<button class="btn danger wide" data-act="logout">${MODE === 'demo' ? 'Вийти з демо' : 'Вийти'}</button><p class="mute small center">${esc(APP_NAME)} · версія ${VER}</p>`);
+  h += card('', `<button class="btn danger wide" data-act="logout">${MODE === 'demo' ? 'Вийти з демо' : 'Вийти'}</button><p class="mute small center">${esc(APP_NAME)} · версія ${VER}</p>${MODE === 'live' ? '<p class="center"><button type="button" class="btn ghost small" data-act="hardupd">⟳ Примусово оновити портал</button></p><p class="mute small center">якщо портал не оновлюється до нової версії; дані й вхід зберігаються</p>' : ''}`);
   return page('Налаштування', h, '#/menu');
 };
 FORMS.settings = async d => {
