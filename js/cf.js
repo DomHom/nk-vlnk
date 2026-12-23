@@ -313,8 +313,10 @@ ACTS.cfgascode = async () => {
 ACTS.cfgaslogin = async () => {
   const email = LS.get('gasEmail') || '', code = String(($('#gascode') || {}).value || '').replace(/\D/g, '');
   if (code.length !== 6) return toast('Введіть 6-значний код');
-  const r = await cfGas({ action: 'login', email, code }).catch(e => ({ ok: false, error: e.message }));
-  if (!r.ok) return toast('Не вдалося: ' + r.error);
+  // старий сервер може приймати код як «verifycode» (новіші версії) або як «login» (старіші)
+  let r = await cfGas({ action: 'verifycode', email, code }).catch(e => ({ ok: false, error: e.message }));
+  if (!r.ok && /Невідома дія|Unknown/i.test(String(r.error || ''))) r = await cfGas({ action: 'login', email, code }).catch(e => ({ ok: false, error: e.message }));
+  if (!r.ok || !r.token) return toast('Не вдалося: ' + (r.error || 'сервер не видав сесію'));
   LS.set('gasToken', r.token); toast('Вхід у Google-портал виконано'); render();
 };
 ACTS.cfmigrate = async () => {
