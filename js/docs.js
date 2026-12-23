@@ -30,6 +30,7 @@ const GEN_TYPES = [
 
 // ───────── екран ─────────
 ROUTES.gen = (type, objectId) => {
+  if (type && typeof get === 'function' && get('Генератори', type)) { location.replace('#/genset/' + type); return ''; } // старі посилання на картку генератора
   if (isVisitor()) return denied();
   const m = ym(today());
   if (!UI.gen) UI.gen = { type: 'tabel', from: m + '-01', to: monthEnd(m), brigade: '1', objectId: '' };

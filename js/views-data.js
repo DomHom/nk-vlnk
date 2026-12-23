@@ -1498,7 +1498,7 @@ ROUTES.equipment = id => {
   let h = card(esc(e.name), kv([
     ['Методи контролю', esc(eqGroups(e).join(', ') || '—')], ['Інвентарний №', esc(e.invNo || '—')], ['Заводський №', esc(e.serial || '—')],
     ['Технічний стан', eqCond(e)], ['Де знаходиться', esc(eqPlace(e))],
-    ...((g => g ? [['Електрогенератор', `<a href="#/gen/${esc(g.id)}">картка генератора (паспорт, норма, масло) ›</a>`]] : [])(all('Генератори').find(x => x.eqId === e.id))),
+    ...((g => g ? [['Електрогенератор', `<a href="#/genset/${esc(g.id)}">картка генератора (паспорт, норма, масло) ›</a>`]] : [])(all('Генератори').find(x => x.eqId === e.id))),
     ...(e.holderType === 'працівник' ? [['Передано у користування', esc(e.holderId ? personName(e.holderId) : (e.holderName || '—')) + (e.handedAt ? ' · ' + uaDate(e.handedAt) : '')]] : []),
     ['Примітка', esc(e.note || '')]
   ]) + `<div class="row gap">${canReport() ? `<a class="btn small" href="#/moveform/${esc(id)}">Передати</a>` : ''}${isLead() ? `<a class="btn small ghost" href="#/equipform/${esc(id)}">Змінити</a>` : ''}</div>`);
@@ -2226,7 +2226,7 @@ FORMS.genreset = async (d, id) => {
   const dt = d.resetDate || today();
   if (!await ask(`Обнулити «${g.name}» станом на кінець ${uaDate(dt)}? Мотогодини і залишок почнуть рахуватися з ${fmtN(num(d.resetMoto))} год і ${fmtN3(num(d.resetFuel))} л. Звіти не змінюються.`, 'Обнулити')) return;
   await save('Генератори', { ...g, resetDate: dt, resetMoto: num(d.resetMoto), resetFuel: num(d.resetFuel) });
-  UI.dirty = false; savedMsg('Лічильники обнулено'); go('#/gen/' + id);
+  UI.dirty = false; savedMsg('Лічильники обнулено'); go('#/genset/' + id);
 };
 ACTS.genunreset = async d => {
   const g = get('Генератори', d.id); if (!g || !await ask('Скасувати обнулення? Облік знову йтиме з усіх звітів.', 'Скасувати обнулення', 'Ні')) return;

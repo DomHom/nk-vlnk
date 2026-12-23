@@ -90,8 +90,8 @@ function carAlerts() {
   }
   for (const g of all('Генератори')) {
     const n = esc(genTitle(g)), s = genOilState(g);
-    if (s.cls === 'bad' || s.cls === 'warn') out.push({ cls: s.cls, href: '#/gen/' + g.id, text: `Заміна масла: ${n} — ${esc(s.text)}` });
-    const o = genOpenNotes(g.id).length; if (o) out.push({ cls: 'warn', href: '#/gen/' + g.id, text: `Проблемні питання генератора ${n}: ${o}` });
+    if (s.cls === 'bad' || s.cls === 'warn') out.push({ cls: s.cls, href: '#/genset/' + g.id, text: `Заміна масла: ${n} — ${esc(s.text)}` });
+    const o = genOpenNotes(g.id).length; if (o) out.push({ cls: 'warn', href: '#/genset/' + g.id, text: `Проблемні питання генератора ${n}: ${o}` });
   }
   return out;
 }
@@ -143,7 +143,7 @@ ROUTES.cars = () => {
   }).join('') : empty('Автомобілів немає'), lead ? `<a class="small" href="#/carform/new">+ додати</a>` : '');
   h += card('Електрогенератори · ' + gens.length, gens.length ? gens.map(g => {
     const st = genState(g.id, addDays(today(), 1), '', 0);
-    return `<a class="item" href="#/gen/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
+    return `<a class="item" href="#/genset/${esc(g.id)}"><div class="row between"><b>${esc(genTitle(g))}</b>${g.fuel ? badge(esc(g.fuel)) : ''}</div>
       <span class="small">${[g.year ? esc(g.year) + ' р. в.' : '', g.serialNo || g.invNo ? 'зав. № ' + esc(g.serialNo || g.invNo) : '', g.sapNo ? 'SAP № ' + esc(g.sapNo) : '', num(g.powerKw) ? fmtN3(num(g.powerKw)) + ' кВт' : '', 'норма ' + nv(nowW && num(g.normLhW) ? g.normLhW : g.normLh) + ' л/год', num(g.tankL) ? 'бак ' + fmtN3(num(g.tankL)) + ' л' : ''].filter(Boolean).join(' · ')}</span>
       <span class="small">${docMark(g, 'pass', 'паспорт')} ${docMark(g, 'act', 'норма витрат')} ${(o => badge('🛢 ' + ({ ok: 'масло ✓', warn: 'масло: скоро заміна', bad: 'масло: час замінити' }[o.cls] || 'масло не внесено'), o.cls))(genOilState(g))}${genOpenNotes(g.id).length ? ' ' + badge('⚠ проблем: ' + genOpenNotes(g.id).length, 'warn') : ''}${st ? ` <span class="mute">· мотогодини ${fmtN(st.moto)} · у баку ${fmtN3(st.bal)} л</span>` : ''}</span>
       <span class="small mute">📍 ${esc(genPlace(g))}${g.eqId ? '' : ' · не повʼязано з обладнанням'}</span></a>`;
@@ -159,7 +159,7 @@ ROUTES.cars = () => {
 ROUTES.fleet = () => { location.replace('#/cars'); return ''; };
 
 // ───────── картка електрогенератора ─────────
-ROUTES.gen = id => {
+ROUTES.genset = id => {
   if (isVisitor()) return denied();
   const g = get('Генератори', id); if (!g) return notFound();
   const lead = isLead(), nv = v => num(v) ? fmtN3(num(v)) + ' л/год' : '';
@@ -375,7 +375,7 @@ ROUTES.genform = (id = 'new') => {
   return page('Електрогенератор', form('genr', id, body, src ? { del: { t: 'Генератори', id, back: '#/cars' } } : {}) +
     (src ? (st => card('Обнулення лічильників', `<p class="small">Зараз: мотогодини <b>${fmtN(st.moto)}</b>, у баку <b>${fmtN3(st.bal)} л</b>.${src.resetDate ? ` Відлік іде після ${uaDate(src.resetDate)} (з ${fmtN(num(src.resetMoto))} год і ${fmtN3(num(src.resetFuel))} л). <button type="button" class="btn small ghost" data-act="genunreset" data-id="${esc(id)}">Скасувати обнулення</button>` : ''}</p>
       <p class="small mute">Звіти не змінюються: попередні мотогодини й витрата лишаються в звітах і актах палива, а лічильник генератора починається заново — з наступного дня після вказаної дати.</p>` +
-      form('genreset', id, `${fInp('Станом на кінець дня', 'resetDate', today(), { type: 'date' })}<div class="grid2">${fNum('Мотогодини після обнулення', 'resetMoto', 0)}${fNum('Залишок пального, л', 'resetFuel', 0)}</div>`, { submit: 'Обнулити' })))(genState(id, addDays(today(), 1), '', 0)) : ''), src ? '#/gen/' + id : '#/cars');
+      form('genreset', id, `${fInp('Станом на кінець дня', 'resetDate', today(), { type: 'date' })}<div class="grid2">${fNum('Мотогодини після обнулення', 'resetMoto', 0)}${fNum('Залишок пального, л', 'resetFuel', 0)}</div>`, { submit: 'Обнулити' })))(genState(id, addDays(today(), 1), '', 0)) : ''), src ? '#/genset/' + id : '#/cars');
 };
 FORMS.genr = async (d, id, f) => {
   if (!need(d, [['brand', 'марка']])) return;
@@ -395,7 +395,7 @@ FORMS.genr = async (d, id, f) => {
   }
   await formSlotFiles(f, 'Генератори', row.id, [['passfile', 'pass'], ['normfile', 'act']]);
   UI.dirty = false; savedMsg('Збережено');
-  if (DLG.el) dlgDone(); else go('#/gen/' + row.id);
+  if (DLG.el) dlgDone(); else go('#/genset/' + row.id);
 };
 
 // ───────── передача автомобіля працівнику ─────────
@@ -433,7 +433,7 @@ ROUTES.genoil = (gid, eid = 'new') => {
     `<div class="grid2">${fInp('Дата заміни', 'date', d.date, { type: 'date', req: true })}${fNum('Мотогодини на момент заміни', 'moto', d.moto)}</div>` +
     fInp('Масло (марка, обʼєм)', 'oil', d.oil, { ph: 'напр. SAE 10W-30, 0,6 л' }) +
     `<fieldset class="f"><legend>Наступна заміна</legend><div class="grid2">${fNum('На мотогодинах', 'nextMoto', d.nextMoto, { hint: 'зазвичай через 50–100 мотогод (за паспортом)' })}${fInp('Або до дати', 'nextDate', d.nextDate, { type: 'date' })}</div></fieldset>`;
-  return page('Заміна масла', form('genoil', gid + '|' + eid, body, src && isLead() ? { del: { t: CAR_EV, id: eid, back: '#/gen/' + gid } } : {}), '#/gen/' + gid);
+  return page('Заміна масла', form('genoil', gid + '|' + eid, body, src && isLead() ? { del: { t: CAR_EV, id: eid, back: '#/genset/' + gid } } : {}), '#/genset/' + gid);
 };
 FORMS.genoil = async (d, id) => {
   const [gid, eid] = id.split('|');
@@ -441,7 +441,7 @@ FORMS.genoil = async (d, id) => {
   const src = eid !== 'new' ? get(CAR_EV, eid) : {};
   await save(CAR_EV, { ...src, ...d, genId: gid, kind: 'масло', by: src.by || ME.name, byId: src.byId || ME.personId, id: eid !== 'new' ? eid : undefined });
   UI.dirty = false; savedMsg('Заміну масла зафіксовано');
-  if (DLG.el) dlgDone(); else go('#/gen/' + gid);
+  if (DLG.el) dlgDone(); else go('#/genset/' + gid);
 };
 
 // ───────── проблемні питання генератора ─────────
@@ -454,7 +454,7 @@ ROUTES.gennote = (gid, eid = 'new') => {
   const body = `<p class="small"><b>${esc(genTitle(g))}</b></p>` + fInp('Дата', 'date', d.date, { type: 'date', req: true }) +
     fArea('Проблемне питання', 'text', d.text, { rows: 3, ph: 'що несправно, що потребує уваги' }) +
     (isLead() && src ? fChk('Вирішено', 'resolved', d.resolved) + fInp('Як вирішено', 'resolvedNote', d.resolvedNote) : '');
-  return page('Проблемне питання', form('gennote', gid + '|' + eid, body, src && isLead() ? { del: { t: CAR_EV, id: eid, back: '#/gen/' + gid } } : {}), '#/gen/' + gid);
+  return page('Проблемне питання', form('gennote', gid + '|' + eid, body, src && isLead() ? { del: { t: CAR_EV, id: eid, back: '#/genset/' + gid } } : {}), '#/genset/' + gid);
 };
 FORMS.gennote = async (d, id) => {
   const [gid, eid] = id.split('|');
@@ -465,5 +465,5 @@ FORMS.gennote = async (d, id) => {
   if (!truthy(d.resolved) && 'resolved' in d) Object.assign(row, { resolvedAt: '', resolvedBy: '' });
   await save(CAR_EV, row);
   UI.dirty = false; savedMsg('Збережено');
-  if (DLG.el) dlgDone(); else go('#/gen/' + gid);
+  if (DLG.el) dlgDone(); else go('#/genset/' + gid);
 };
