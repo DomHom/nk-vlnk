@@ -95,7 +95,7 @@ function taskItem(t) {
   const href = isLead() ? '#/taskform/' + t.id : '#/tobj/' + t.id;
   const plan = planOf(t);
   return `<div class="item"><a class="item-link" href="${href}">
-    <div class="row between"><b>${esc(o ? o.short : taskLabel(t))}</b>${badge(esc(status), st)}</div>
+    <div class="row between"><b>${esc(o ? o.short : taskLabel(t))}</b>${o && !isVisitor() ? sapReqMark(t) : ''}${badge(esc(status), st)}</div>
     ${t.dateFrom ? `<div class="tdrow"><div class="tdmain">${taskDates(t)}${o ? repBtn(t) : ''}</div>${isLead() && o ? objDocsBtn(t) + pmmBtn(t) + matBtn(t) : ''}</div>` : taskDates(t)}
     ${!o && taskExtra(t).settlement ? `<span class="small">📍 ${esc(taskExtra(t).settlement)}</span>` : ''}
     ${objMeta(o)}
@@ -113,6 +113,19 @@ const taskProtoCount = t => protoRows().filter(p => p.objectId === t.objectId &&
 /** Протоколи НК обʼєкта (без PDF-матеріалів і фото звітів), нові — вгорі. */
 const objProtos = oid => protoRows().filter(p => p.objectId === oid).sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.number).localeCompare(String(a.number), 'uk', { numeric: true }));
 /** «📥 Отримати протокол»: вікно з переліком протоколів обʼєкта, фільтр за методом, завантаження / на пошту. */
+/** Відмітка «заявку на шляхівку по обʼєкту створено в SAP»: ставить і знімає керівник, решта бачать стан. */
+function sapReqMark(t) {
+  const on = truthy(t.sapReq), lead = isLead();
+  const tip = on ? 'Заявку на шляхівку створено в SAP' + (t.sapReqAt ? ' ' + uaDate(String(t.sapReqAt).slice(0, 10)) : '') + (t.sapReqBy ? ' · ' + t.sapReqBy : '') : 'Заявку на шляхівку в SAP ще не створено';
+  return `<span class="sapreq${on ? ' on' : ''}${lead ? '' : ' ro'}"${lead ? ` role="checkbox" tabindex="0" aria-checked="${on}" data-act="sapreq" data-id="${esc(t.id)}"` : ''} title="${esc(tip)}">${on ? '☑' : '☐'} SAP</span>`;
+}
+ACTS.sapreq = async d => {
+  if (!isLead()) return;
+  const t = get('Завдання', d.id); if (!t) return;
+  const on = !truthy(t.sapReq);
+  await save('Завдання', { ...t, sapReq: on, sapReqAt: on ? new Date().toISOString() : '', sapReqBy: on ? (ME.name || '') : '' });
+  toast(on ? 'Відмічено: заявку на шляхівку створено в SAP' : 'Відмітку SAP знято'); render();
+};
 ACTS.protopick = d => {
   const t = get('Завдання', d.id); if (!t) return;
   const o = taskObj(t) || {};

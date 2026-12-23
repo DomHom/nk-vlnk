@@ -513,3 +513,7 @@ table.ypneed tr.rest td, table.ypneed tr.rest th { font-weight: 700; }
 .bday-conf i { position: absolute; top: -12px; width: 9px; height: 14px; border-radius: 2px; animation: bdayfall 2.8s linear infinite; }
 @keyframes bdayfall { to { transform: translateY(105vh) rotate(540deg); } }
 @media (prefers-color-scheme: dark) { .note.bday { background: linear-gradient(90deg, #3b2a12, #3a3212); } }
+
+.sapreq{margin-left:auto;margin-right:8px;padding:2px 8px;border:1px solid var(--line,#cfd8d5);border-radius:8px;font-size:13px;white-space:nowrap;cursor:pointer;color:var(--mute,#66746f);user-select:none}
+.sapreq.on{border-color:#0f7a5a;color:#0f7a5a;background:rgba(15,122,90,.08);font-weight:600}
+.sapreq.ro{cursor:default}
