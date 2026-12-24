@@ -760,6 +760,38 @@ function certState(pid) {
   const vs = cs.map(c => validity(c.validTo).cls);
   return vs.includes('bad') ? badge('серт. прострочено', 'bad') : vs.includes('warn') ? badge('серт. спливає', 'warn') : badge(cs.length + ' серт.', 'ok');
 }
+// ───────── фото працівника: зменшена копія (до 240×300, JPEG) зберігається в самому записі «Персонал» ─────────
+function personInitials(p) { return String(p && p.pib || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase(); }
+function personAvatar(p, cls = '') {
+  return p && String(p.photo || '').startsWith('data:image/')
+    ? `<img class="avatar ${cls}" src="${esc(p.photo)}" alt="Фото: ${esc(p.pib || '')}" loading="lazy">`
+    : `<span class="avatar ${cls} noimg" aria-hidden="true">${esc(personInitials(p))}</span>`;
+}
+/** Стискає фото до розміру, що вміщається в клітинку таблиці (≈ до 40 тис. символів). */
+async function shrinkPhoto(file) {
+  if (!/^image\//.test(file.type || '')) throw new Error('Оберіть зображення (фото)');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Не вдалося відкрити фото')); i.src = url; });
+    const W = 240, H = 300, k = Math.max(W / img.naturalWidth, H / img.naturalHeight);
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    const w = img.naturalWidth * k, h = img.naturalHeight * k;
+    g.drawImage(img, (W - w) / 2, Math.max(0, (H - h) / 3), w, h); // обрізка по центру, обличчя — ближче до верху
+    for (const q of [0.78, 0.68, 0.58, 0.48]) { const d = cv.toDataURL('image/jpeg', q); if (d.length <= 40000) return d; }
+    return cv.toDataURL('image/jpeg', 0.4);
+  } finally { URL.revokeObjectURL(url); }
+}
+document.addEventListener('change', async e => {
+  const inp = e.target.closest && e.target.closest('input[data-photoup]'); if (!inp || !inp.files[0]) return;
+  const p = get('Персонал', inp.dataset.photoup); if (!p) return;
+  try { const photo = await shrinkPhoto(inp.files[0]); await save('Персонал', { ...p, photo }); savedMsg('Фото збережено'); render(); }
+  catch (err) { toast('Не вдалося: ' + err.message); }
+});
+ACTS.photodel = async d => {
+  const p = get('Персонал', d.id); if (!p || !await ask('Видалити фото працівника?')) return;
+  await save('Персонал', { ...p, photo: '' }); savedMsg('Фото видалено'); render();
+};
 ROUTES.staff = () => {
   if (isVisitor()) return denied();
   const m = ym(today());
@@ -774,10 +806,10 @@ ROUTES.staff = () => {
   h += `<div class="kpis staffkpi">${[['', 'Усього', st.length], ['work', 'На роботі', work], ['відпустка', '🌴 У відпустці', cnt('відпустка')], ['лікарняний', '🤒 На лікарняному', cnt('лікарняний')], ['ЗСУ', '🎖 В ЗСУ', cnt('ЗСУ')], ['навчання', '🎓 На навчанні', cnt('навчання')]]
     .map(([k, l, n]) => `<button type="button" class="kpi${f === k ? ' on' : ''}" data-act="sfilt" data-k="${esc(k)}"><b>${n}</b><span>${l}</span></button>`).join('')}</div>`;
   const list = f === 'work' ? st.filter(p => !stOf[p.id]) : f ? st.filter(p => stOf[p.id] === f) : st;
-  h += list.map(p => `<a class="item" href="#/person/${esc(p.id)}">
+  h += list.map(p => `<a class="item staffitem" href="#/person/${esc(p.id)}">${personAvatar(p, 'sm')}<div class="staffbody">
     <div class="row between"><b>${esc(p.pib)}</b><span>${stOf[p.id] ? badge(esc(STATE_LABEL[stOf[p.id]] || stOf[p.id]), 'warn') + ' ' : ''}${bOf[p.id] ? badge('Б' + bOf[p.id], 'pri') : ''}</span></div>
     <span class="small mute">${esc(p.posada || '')}${p.role && p.role !== 'працівник' ? ' · ' + esc(roleName(p.role)) : ''}</span>
-    <span class="small">${certState(p.id)} ${truthy(p.isDriver) ? badge('🚐 водій') : ''} ${p.schedule === '11' ? badge('11 год') : ''}</span></a>`).join('') || empty(f ? 'Немає працівників у цій категорії' : 'Персонал не внесено');
+    <span class="small">${certState(p.id)} ${truthy(p.isDriver) ? badge('🚐 водій') : ''} ${p.schedule === '11' ? badge('11 год') : ''}</span></div></a>`).join('') || empty(f ? 'Немає працівників у цій категорії' : 'Персонал не внесено');
   return page('Персонал', h, '#/menu');
 };
 /** Приховані записи (вакансії, службовий обліковий запис) — лише для керівника, щоб їх можна було відредагувати. */
@@ -1238,7 +1270,9 @@ ROUTES.person = id => {
   if (!p) return notFound();
   const lead = isLead();
   const vis = p.role === 'відвідувач';
-  let h = card(esc(p.pib), kv([
+  const hasPh = String(p.photo || '').startsWith('data:image/');
+  const photoBox = vis ? '' : `<div class="personphoto">${personAvatar(p, 'lg')}${lead ? `<div class="row gap wrap"><label class="btn small ${hasPh ? 'ghost' : 'primary'} upl">${hasPh ? '📷 Замінити фото' : '📷 Додати фото'}<input type="file" accept="image/*" data-photoup="${esc(id)}"></label>${hasPh ? `<button type="button" class="btn small ghost" data-act="photodel" data-id="${esc(id)}">Видалити</button>` : ''}</div>` : ''}</div>`;
+  let h = card(esc(p.pib), photoBox + kv([
     ['Посада', esc(p.posada)], ['Табельний номер', esc(p.tabNo || '')],
     ...(vis ? [] : [['Стан', personState(p) ? `<b class="warn">${esc(STATE_LABEL[personState(p)] || personState(p))}</b>${p.absence === personState(p) && (p.absenceFrom || p.absenceTo) ? ` <span class="small mute">${p.absenceFrom ? 'з ' + uaDate(p.absenceFrom) : ''}${p.absenceTo ? ' до ' + uaDate(p.absenceTo) : ''}</span>` : ''}` : '<span class="ok">на роботі</span>']]),
     ['Роль у порталі', esc(roleName(p.role))], ['Email (вхід)', esc(p.email)], ['Корпоративна пошта', p.emailCorp ? `<a href="mailto:${esc(p.emailCorp)}">${esc(p.emailCorp)}</a>` : ''],
