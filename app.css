@@ -517,4 +517,6 @@ table.ypneed tr.rest td, table.ypneed tr.rest th { font-weight: 700; }
 .sapreq{margin-left:auto;margin-right:8px;padding:2px 8px;border:1px solid var(--line,#cfd8d5);border-radius:8px;font-size:13px;white-space:nowrap;cursor:pointer;color:var(--mute,#66746f);user-select:none}
 .sapreq.on{border-color:#0f7a5a;color:#0f7a5a;background:rgba(15,122,90,.08);font-weight:600}
 .sapreq.ro{cursor:default}
-.sapname{background:#d9f5e6;border-radius:6px;padding:1px 6px;margin-left:-6px}
+.sapname{background:#d9f5e6;color:#0b3d2c;border-radius:6px;padding:1px 6px;margin-left:-6px}
+:root[data-theme="dark"] .sapreq.on{color:#5fd3a5;border-color:#5fd3a5;background:rgba(95,211,165,.12)}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sapreq.on{color:#5fd3a5;border-color:#5fd3a5;background:rgba(95,211,165,.12)} }
