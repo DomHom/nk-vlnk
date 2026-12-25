@@ -528,3 +528,5 @@ table.ypneed tr.rest td, table.ypneed tr.rest th { font-weight: 700; }
 .staffitem { flex-direction: row; gap: 12px; align-items: flex-start; }
 .staffitem .staffbody { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .personphoto { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
+.firednote { margin: 8px 0; }
+.btn.danger { color: var(--bad, #b3261e); border-color: currentColor; }
