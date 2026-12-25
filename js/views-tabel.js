@@ -34,7 +34,7 @@ const tabDayHalf = d => (+d.slice(8) <= 15 ? 'h1' : 'h2');
 /** Хто в табелі: працівники (без відповідальних від замовника й прихованих), керівник — першим. */
 function tabPeople(m) {
   const end = monthEnd(m);
-  return staff().filter(p => !p.hireDate || p.hireDate <= end)
+  return staff(m + '-01').filter(p => !p.hireDate || p.hireDate <= end)
     .sort((a, b) => (a.role === 'керівник' ? 0 : 1) - (b.role === 'керівник' ? 0 : 1) || String(a.pib).localeCompare(String(b.pib), 'uk'));
 }
 

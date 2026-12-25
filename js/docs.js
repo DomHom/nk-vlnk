@@ -317,7 +317,7 @@ function tabelSheet(wb, title, sub, p, sh, valueKey) {
   rows.forEach((row, i) => (row[0] = i + 1));
   if (valueKey === 'hours' && !p.objectId) {
     // дні відпустки позначаються «В»
-    staff().forEach(pp => {
+    staff(p.from).forEach(pp => {
       const vd = vacDaysIn(pp.id, p.from, p.to);
       if (vd.size) rows.push([rows.length + 1, pp.pib, pp.posada || '', 'Відпустка', ...days.map(d => vd.has(d) ? 'В' : ''), vd.size, '']);
     });

@@ -4,12 +4,13 @@ const APP_NAME = (window.VLNK_CONFIG && window.VLNK_CONFIG.appName) || 'Порт
 if (document.title !== APP_NAME) document.title = APP_NAME;
 'use strict';
 
-const VER = '1.9.91';
+const VER = '1.9.92';
 /** Мінімальна версія серверного коду (Code.gs), з якою працює цей застосунок. */
 const NEED_API = '1.9.0';
 const CORP_RE = /@([a-z0-9-]+\.)*tsoua\.com$/i; // корпоративні адреси
 /** Що нового — показується один раз після оновлення (коротко, для працівників). */
 const CHANGES = {
+  '1.9.92': ['Звільнення працівників: у картці працівника кнопка «🚪 Звільнити» (дата, наказ, причина, закриття доступу до порталу); звільнені — на вкладці Люди → «Звільнені», не показуються в персоналі, бригадах, інструктажах і ЗІЗ, але лишаються в табелях і документах за періоди до звільнення; звільнення можна скасувати'],
   '1.9.91': ['Оновлено логотип порталу: новий знак радіації'],
   '1.9.90': ['Фото працівників: керівник додає фото в картці працівника (кнопка «📷 Додати фото»); фото видно в картці та в списку «Персонал»'],
   '1.9.89': ['Завдання: у темній темі назва обʼєкта з відміткою «Шляхівка» тепер читається (темний текст на світло-зеленому)'],
@@ -1087,7 +1088,11 @@ const allPeople = () => all('Персонал').slice().sort((a, b) => String(a.
 /** Персонал лабораторії — без відвідувачів (вони в окремому розділі «Відвідувачі»). */
 /** Приховані записи: вакансії та службовий обліковий запис (ПІБ = email) — не показуються в персоналі, бригадах, табелях тощо. */
 const isHiddenPerson = p => /^\s*ваканс/i.test(String(p.pib || '')) || String(p.pib || '').includes('@');
-const staff = () => allPeople().filter(p => p.role !== 'відвідувач' && !isHiddenPerson(p));
+/** Звільнений: дата звільнення — останній робочий день; на дату d (за замовчуванням сьогодні) працівник уже не працює, якщо firedDate < d. */
+const isFired = (p, d = today()) => !!(p && p.firedDate && String(p.firedDate) < d);
+/** Працівники лабораторії; from — початок періоду: звільнені в цьому періоді чи пізніше ще входять (табелі, документи за минулі періоди). */
+const staff = (from) => allPeople().filter(p => p.role !== 'відвідувач' && !isHiddenPerson(p) && !isFired(p, from || today()));
+const firedPeople = () => allPeople().filter(p => p.role !== 'відвідувач' && !isHiddenPerson(p) && isFired(p)).sort((a, b) => String(b.firedDate).localeCompare(String(a.firedDate)));
 const hiddenPeople = () => allPeople().filter(p => p.role !== 'відвідувач' && isHiddenPerson(p));
 const visitors = () => allPeople().filter(p => p.role === 'відвідувач');
 const objectsSorted = () => all('Обʼєкти').slice().sort((a, b) => String(a.short).localeCompare(String(b.short), 'uk'));

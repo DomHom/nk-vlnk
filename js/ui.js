@@ -31,7 +31,7 @@ const NAV_GROUP = {
 const HUBS = {
   proto: () => [['#/protocols', 'Протоколи'], ['#/protomon', 'Моніторинг по обʼєктах']],
   plan: () => [['#/plan', 'Календар'], ['#/yearplan', 'План року'], ['#/brigades', 'Склад бригад']],
-  people: () => [['#/staff', 'Працівники'], ['#/visitors', 'Відповідальні замовника', isLead()], ['#/certs', 'Сертифікати'], ['#/vac', 'Відпустки'], ['#/tabel', isLead() ? 'Табель' : 'Мій табель'], ['#/ppe', 'ЗІЗ'], ['#/idk', 'ІДК'], ['#/hiddenstaff', 'Приховані', isLead()]],
+  people: () => [['#/staff', 'Працівники'], ['#/visitors', 'Відповідальні замовника', isLead()], ['#/certs', 'Сертифікати'], ['#/vac', 'Відпустки'], ['#/tabel', isLead() ? 'Табель' : 'Мій табель'], ['#/ppe', 'ЗІЗ'], ['#/idk', 'ІДК'], ['#/fired', 'Звільнені', isLead()], ['#/hiddenstaff', 'Приховані', isLead()]],
   ohs: () => [['#/brief', 'Інструктажі'], ['#/acq', 'Ознайомлення'], ['#/docs', 'Інструкції'], ['#/nd', 'НД'], ['#/ackmatrix', 'Журнал ознайомлення']],
   equip: () => [['#/equip', 'Прилади'], ['#/kit', 'Комплектація авто'], ['#/kitnorm', 'Норми комплектації', isLead()]],
   tech: () => [['#/cars', 'Автомобілі та генератори'], ['#/stock', 'Склад матеріалів'], ['#/fuel', 'Паливо'], ['#/norms', 'Норми матеріалів']],
@@ -40,7 +40,7 @@ const HUBS = {
 /** Назва розділу в заголовку екрана (для розділів, зібраних з кількох колишніх екранів). */
 const HUB_TITLE = { people: 'Люди', ohs: 'Охорона праці й документи', equip: 'Обладнання', tech: 'Техніка й матеріали', plan: 'Планування' };
 const HUB_OF = { protocols: 'proto', protomon: 'proto', plan: 'plan', yearplan: 'plan', brigades: 'plan',
-  staff: 'people', visitors: 'people', hiddenstaff: 'people', certs: 'people', vac: 'people', tabel: 'people', ppe: 'people', idk: 'people',
+  staff: 'people', visitors: 'people', hiddenstaff: 'people', fired: 'people', certs: 'people', vac: 'people', tabel: 'people', ppe: 'people', idk: 'people',
   brief: 'ohs', acq: 'ohs', docs: 'ohs', nd: 'ohs', ackmatrix: 'ohs',
   equip: 'equip', kit: 'equip', kitnorm: 'equip', cars: 'tech', fuel: 'tech', norms: 'tech',
   settings: 'settings', notifs: 'settings', access: 'settings', m365: 'settings', msexport: 'settings', templates: 'settings', mailcfg: 'settings' };
@@ -60,7 +60,7 @@ function subTabs(hub) {
 const DLG_ROUTES = ['eqdocmail', 'calibmail', 'resend', 'invite',
   // фаза 3: форми створення й редагування — вікном поверх екрана
   'taskform', 'objform', 'personform', 'certform', 'vacform', 'briefform', 'acqform', 'docform', 'equipform', 'moveform',
-  'carform', 'genform', 'normform', 'ppeissue', 'ppeedit', 'ppenorm', 'ppeitem', 'idkform', 'kitmap', 'tabcell', 'carto', 'carnote', 'ypobj'];
+  'fireform', 'carform', 'genform', 'normform', 'ppeissue', 'ppeedit', 'ppenorm', 'ppeitem', 'idkform', 'kitmap', 'tabcell', 'carto', 'carnote', 'ypobj'];
 const DLG = { el: null, kind: '', hash: '' };
 function closeDlg() {
   if (!DLG.el) return;
@@ -108,6 +108,12 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && DLG.el) cl
 
 function render() {
   if (!ME) return;
+  // звільнений працівник, у якого ще відкрита сесія, виходить із порталу
+  if (MODE === 'live' && ME.personId && ME.role !== 'керівник' && isFired(get('Персонал', ME.personId)) && !UI.firedOut) {
+    UI.firedOut = true;
+    (async () => { await IDB.clear('rows'); await IDB.clear('outbox'); await IDB.clear('meta'); LS.set('token', null); LS.set('user', null); LS.set('mode', null); toast('Ваш доступ до порталу закрито (звільнення). Зверніться до керівника лабораторії.'); setTimeout(() => { location.hash = ''; location.reload(); }, 4000); })();
+    return;
+  }
   const r = route();
   const fn = ROUTES[r.name] || ROUTES.home;
   const changed = r.raw !== curRoute;

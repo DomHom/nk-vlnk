@@ -826,6 +826,40 @@ ACTS.importold = async () => {
   await ask(`Оновлено працівників: ${(r.rows || []).length}\n\nТабельних номерів: ${f.tabNo || 0}\nДат працевлаштування: ${f.hireDate || 0}\nДат роботи за фахом: ${f.profSince || 0}\nКорпоративних пошт: ${f.emailCorp || 0}\nВідміток відсутності: ${f.absence || 0}${(r.columns || []).includes('prof') ? '' : '\n\nУ старому порталі немає колонки «працює за фахом» — цю дату внесіть вручну.'}`, 'Гаразд', 'Закрити');
   render();
 };
+// ───────── звільнення працівників ─────────
+ROUTES.fireform = id => {
+  if (!isLead()) return denied();
+  const p = get('Персонал', id); if (!p) return notFound();
+  const body = `<p><b>${esc(p.pib)}</b>${p.posada ? ' · ' + esc(p.posada) : ''}</p>
+    <div class="grid2">${fInp('Останній робочий день', 'firedDate', p.firedDate || today(), { type: 'date', req: true })}${fInp('Наказ № / дата', 'firedOrder', p.firedOrder, { ph: 'напр. 245-к від 24.12.2026' })}</div>
+    ${fInp('Причина / підстава', 'firedReason', p.firedReason, { ph: 'за власним бажанням, ст. 38 КЗпП…' })}
+    ${fChk('Закрити доступ до порталу (вхід з його пошти стане неможливим)', 'closeAccess', true)}
+    <p class="small mute">Після дати звільнення працівник не показується в персоналі, бригадах, інструктажах, ЗІЗ і новинах, але лишається в табелях, звітах і документах за періоди, коли працював. Обладнання й ЗІЗ на руках перевірте окремо.</p>`;
+  return page('Звільнення', form('fire', id, body, { submit: '🚪 Звільнити' }), '#/person/' + id);
+};
+FORMS.fire = async (d, id) => {
+  if (!need(d, [['firedDate', 'останній робочий день']])) return;
+  const p = get('Персонал', id); if (!p) return;
+  const eq = all('Обладнання').filter(e => e.holderType === 'працівник' && e.holderId === id && !truthy(e.deleted)).length;
+  if (!await ask(`Звільнити ${p.pib}? Останній робочий день — ${uaDate(d.firedDate)}.${eq ? `\n\nНа руках обладнання: ${eq} од. — передайте його на склад чи іншому працівнику.` : ''}`, '🚪 Звільнити', 'Скасувати')) return;
+  const row = { ...p, firedDate: d.firedDate, firedOrder: d.firedOrder || '', firedReason: d.firedReason || '' };
+  if (truthy(d.closeAccess) && (p.email || p.emailCorp)) { row.emailFired = [p.email, p.emailCorp].filter(Boolean).join(' '); row.email = ''; row.emailCorp = ''; }
+  await save('Персонал', row); UI.dirty = false; savedMsg('Звільнення зафіксовано'); go('#/person/' + id);
+};
+ACTS.unfire = async d => {
+  const p = get('Персонал', d.id); if (!p || !await ask(`Скасувати звільнення ${p.pib}?${p.emailFired ? ' Доступ до порталу з його пошти буде відновлено.' : ''}`)) return;
+  const row = { ...p, firedDate: '', firedOrder: '', firedReason: '' };
+  if (p.emailFired) { const [e1, e2] = String(p.emailFired).split(' '); row.email = p.email || e1 || ''; if (!p.emailCorp && e2) row.emailCorp = e2; row.emailFired = ''; }
+  await save('Персонал', row); savedMsg('Звільнення скасовано'); render();
+};
+ROUTES.fired = () => {
+  if (!isLead()) return denied();
+  const list = firedPeople();
+  const h = `<p class="small mute">Звільнені працівники не показуються в персоналі, бригадах, інструктажах і ЗІЗ, але лишаються в табелях і документах за періоди до звільнення.</p>` +
+    (list.length ? card('Звільнені · ' + list.length, list.map(p => `<a class="item staffitem" href="#/person/${esc(p.id)}">${personAvatar(p, 'sm')}<div class="staffbody"><b>${esc(p.pib)}</b>
+    <span class="small mute">${esc(p.posada || '')} · останній день ${uaDate(p.firedDate)}${p.firedOrder ? ' · наказ ' + esc(p.firedOrder) : ''}</span></div></a>`).join('')) : empty('Звільнених немає'));
+  return page('Звільнені', h, '#/staff');
+};
 ROUTES.hiddenstaff = () => {
   if (!isLead()) return denied();
   const list = hiddenPeople();
@@ -1283,7 +1317,7 @@ ROUTES.person = id => {
       ...(isLead() ? [['Дата народження', p.birthDate ? uaDate(p.birthDate) : '']] : []), ...(isLead() || id === ME.personId ? [['Місце проживання', esc(p.residence || idkInfo(id).place || '')], ['Ідентифікаційний код', esc(p.ipn || '')]] : []), ['Працевлаштований', p.hireDate ? uaDate(p.hireDate) : ''], ['Стаж на підприємстві', esc(seniority(p.hireDate))],
       ['Працює за фахом з', p.profSince ? uaDate(p.profSince) : ''], ['Стаж за професією', esc(seniority(p.profSince))]]),
     ['Примітка', esc(p.note)]
-  ]) + (lead ? `<div class="row gap"><a class="btn ghost" href="#/personform/${esc(id)}">Редагувати</a><a class="btn ghost" href="#/invite/${esc(id)}">🔑 Запросити / змінити email і код</a></div><p class="small">Вхід у портал: ${loginBadge(p)}</p>` : '') + (p.role === 'відвідувач' ? '<p class="small mute">Відповідальний від замовника — не входить до персоналу лабораторії, має доступ лише на перегляд.</p>' : ''));
+  ]) + (p.firedDate ? `<p class="firednote">${badge('🚪 Звільнений', 'bad')} з ${uaDate(addDays(p.firedDate, 1))} (останній робочий день ${uaDate(p.firedDate)})${p.firedOrder ? ' · наказ ' + esc(p.firedOrder) : ''}${p.firedReason ? ' · ' + esc(p.firedReason) : ''}${p.emailFired ? '<br><span class="small mute">Доступ до порталу закрито</span>' : ''}</p>` : '') + (lead ? `<div class="row gap wrap"><a class="btn ghost" href="#/personform/${esc(id)}">Редагувати</a>${p.firedDate ? '' : `<a class="btn ghost" href="#/invite/${esc(id)}">🔑 Запросити / змінити email і код</a>`}${vis ? '' : p.firedDate ? `<button type="button" class="btn ghost" data-act="unfire" data-id="${esc(id)}">↩ Скасувати звільнення</button>` : `<a class="btn ghost danger" href="#/fireform/${esc(id)}">🚪 Звільнити</a>`}</div><p class="small">Вхід у портал: ${loginBadge(p)}</p>` : '') + (p.role === 'відвідувач' ? '<p class="small mute">Відповідальний від замовника — не входить до персоналу лабораторії, має доступ лише на перегляд.</p>' : ''));
   if (p.role === 'відвідувач') {
     const os = respObjects(p);
     h += card('Обʼєкти · ' + os.length, os.length ? os.map(o => `<a class="item" href="#/object/${esc(o.id)}"><b>${esc(o.short || o.name)}</b>${objMeta(o)}</a>`).join('') : empty('Немає обʼєктів, де цю особу вказано відповідальним'));
