@@ -74,6 +74,7 @@ function hdrOrder(tasks) {
   } else if (src && DB.upTasks.has(src.id)) b += badge('⏳ очікує відправки', 'warn');
   else if (isLead()) b += `<label class="btn small primary upl">⬆ Завантажити наказ<input type="file" accept="application/pdf,image/*,.doc,.docx" data-upload="${esc(tasks[0].id)}"></label>`;
   else b += '<span class="small mute">ще не завантажено</span>';
+  b += attBtn(tasks[0]);
   return `<div class="hdrorder">${b}</div>`;
 }
 

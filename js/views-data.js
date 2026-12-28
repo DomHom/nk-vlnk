@@ -31,6 +31,7 @@ function orderBlock(t0, compact) {
   }
   if (pend) h += badge('⏳ наказ очікує відправки', 'warn');
   if (isLead() && !compact) h += `<label class="btn small ${has || pend ? 'ghost' : 'primary'} upl">${has ? 'Замінити наказ' : '⬆ Завантажити наказ'}<input type="file" accept="application/pdf,image/*,.doc,.docx" data-upload="${esc(t.id)}"></label>`;
+  if (!compact) h += attBtn(t0);
   if (!compact) { const tr = tripTasks(t0); if (tr.length > 1) h += `<span class="small mute">один наказ на місяць для всіх обʼєктів бригади: ${[...new Set(tr.map(x => objShort(x.objectId)))].map(esc).join(', ')}</span>`; }
   else if (!has && !pend && !compact) h += '<span class="small mute">наказ ще не завантажено</span>';
   return h ? `<div class="row gap order">${h}</div>` : '';
@@ -2446,4 +2447,112 @@ FORMS.norm = async (d, id) => {
   if (normsList().some(n => n.id !== id && num(n.diameter) === num(d.diameter))) return toast('Норма для цього діаметра вже є');
   await save('НормиМатеріалів', { ...(get('НормиМатеріалів', id) || {}), ...d, id: id !== 'new' ? id : undefined });
   UI.dirty = false; savedMsg('Норму збережено'); go('#/norms');
+};
+
+// ═════════ ДОДАТКИ ДО НАКАЗУ НА ВІДРЯДЖЕННЯ ═════════
+// Один набір додатків на виїзд (бригада + місяць), як і сам наказ. Список — у налаштуванні «orderatt:<місяць>_<бригада>»,
+// файли — у сховищі порталу (Google Диск: «Сформовані документи / Додатки до наказів»).
+const attKey = t => taskMonth(t) + '_' + t.brigade;
+function orderAtts(k) { try { const a = JSON.parse(setting('orderatt:' + k, '[]')); return Array.isArray(a) ? a.filter(f => f && (f.key || f.fileData)) : []; } catch (e) { return []; } }
+const saveOrderAtts = (k, a) => saveSetting('orderatt:' + k, JSON.stringify(a));
+function attTask(k) { const [m, b] = String(k).split('_'); return all('Завдання').find(x => taskMonth(x) === m && String(x.brigade) === String(b)); }
+/** Кнопка «📎 Додатки (n)» біля наказу. */
+function attBtn(t) {
+  if (!t || isVisitor()) return '';
+  const n = orderAtts(attKey(t)).length;
+  if (!n && !isLead()) return '';
+  return `<a class="btn small ghost" href="#/orderatt/${encodeURIComponent(attKey(t))}">📎 Додатки${n ? ' (' + n + ')' : ''}</a>`;
+}
+const attFile = f => idkContractFile({ fileKey: f.key || '', fileName: f.name, fileData: f.fileData || '' });
+const ATT_MAX = 20 * 1024 * 1024;
+async function addOrderAtts(k, files) {
+  const [m, b] = k.split('_');
+  if (MODE !== 'demo' && !navigator.onLine) throw new Error('щоб додати файли, потрібен інтернет');
+  let done = 0;
+  for (const file of files) {
+    if (file.size > ATT_MAX) { toast('Завеликий файл (понад 20 МБ): ' + file.name); continue; }
+    const x = await readFileForUpload(file);
+    const name = safeFile(`${m} Б${b} — ${file.name}`);
+    let rec;
+    if (MODE === 'demo') rec = { name: file.name, mime: x.mime, fileData: 'data:' + x.mime + ';base64,' + x.data };
+    else {
+      toast(`Завантажую ${done + 1} з ${files.length}: ${file.name}…`);
+      const key = await cfPutGen(['Сформовані документи', 'Додатки до наказів'], name, b64ToBytes(x.data), x.mime);
+      await IDB.putMany('files', [[key, { name: file.name, mime: x.mime, data: x.data }]]);
+      rec = { key, name: file.name, mime: x.mime };
+    }
+    const list = orderAtts(k).filter(f => !(rec.key && f.key === rec.key));
+    list.push({ ...rec, at: today(), by: meShort() });
+    await saveOrderAtts(k, list);
+    done++;
+  }
+  return done;
+}
+ROUTES.orderatt = k => {
+  if (isVisitor()) return denied();
+  const t = attTask(k); if (!t) return notFound();
+  const [m, b] = k.split('_'), no = tripOrderNo(t), list = orderAtts(k), src = orderTask(t);
+  const objs = [...new Set(tripTasks(t).map(x => objShort(x.objectId)))];
+  let h = card('📄 Наказ' + (no ? ' № ' + esc(no) : ''), kv([['Бригада', esc(b)], ['Місяць', esc(monthName(m))], ['Обʼєкти', esc(objs.join(', '))],
+    ['Файл наказу', hasOrder(src) ? esc(src.orderFileName || 'Наказ') : '<span class="mute">ще не завантажено</span>']]) +
+    (hasOrder(src) ? `<div class="row gap"><button type="button" class="btn small primary" data-act="orderdl" data-id="${esc(src.id)}">⬇ Наказ</button><button type="button" class="btn small ghost" data-act="ordermail" data-id="${esc(src.id)}">✉ Наказ на пошту</button></div>` : ''));
+  const share = navigator.canShare ? i => `<button type="button" class="btn small ghost" data-act="attshare" data-k="${esc(k)}" data-i="${i}">↗</button>` : () => '';
+  h += card('📎 Додатки до наказу' + (list.length ? ` <span class="small mute">(${list.length})</span>` : ''),
+    (list.length ? list.map((f, i) => `<div class="row gap attrow" style="align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line,#e5e7eb)">
+      <span class="small" style="flex:1 1 220px">📄 ${esc(f.name)}${f.at ? ` <span class="mute">· ${uaDate(f.at)}${f.by ? ', ' + esc(f.by) : ''}</span>` : ''}</span>
+      <button type="button" class="btn small primary" data-act="attdl" data-k="${esc(k)}" data-i="${i}">⬇ Завантажити</button>${share(i)}
+      ${isLead() ? `<button type="button" class="btn small ghost" data-act="attdel" data-k="${esc(k)}" data-i="${i}" title="Прибрати зі списку">🗑</button>` : ''}</div>`).join('') : empty('Додатків ще немає')) +
+    (isLead() ? `<div class="row gap" style="margin-top:10px"><label class="btn small ${list.length ? 'ghost' : 'primary'} upl">⬆ Додати файли<input type="file" multiple accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx" data-attup="${esc(k)}"></label>
+      <span class="small mute">PDF, фото, Word або Excel до 20 МБ; можна вибрати кілька файлів; потрібен інтернет. Додатки спільні для всіх обʼєктів бригади за місяць.</span></div>` : ''));
+  if (list.length) {
+    const me = get('Персонал', ME.personId) || {};
+    const chk = list.map((f, i) => `<label class="chk"><input type="checkbox" name="att${i}" checked><span>${esc(f.name)}</span></label>`).join('');
+    h += card('✉ Надіслати додатки на пошту', form('orderattmail', k, `<fieldset class="f"><legend>Що надіслати</legend>${chk}</fieldset>` +
+      emailField('Email, на який надіслати', (UI.draft['orderattmail:' + k] || {}).email || me.email || ME.email || '') +
+      '<p class="small mute">Вибрані додатки буде надіслано одним листом вкладеннями. Сам наказ — кнопкою «✉ Наказ на пошту».</p>', { submit: '✉ Надіслати' }));
+  }
+  return page('Додатки до наказу', h, UI.prevRoute || '#/tasks');
+};
+const attOf = d => orderAtts(d.k)[+d.i];
+ACTS.attdl = async d => {
+  try { const a = attOf(d); if (!a) return; toast('Готую файл…'); const f = await attFile(a); const r = await saveFile(a.name, fileToBlob(f)); toast(r === 'declined' ? 'Збереження скасовано' : 'Завантажено: ' + a.name); }
+  catch (e) { toast('Не вдалося: ' + e.message); }
+};
+ACTS.attshare = async d => {
+  try {
+    const a = attOf(d); if (!a) return;
+    const f = await attFile(a), file = new File([fileToBlob(f)], a.name, { type: f.mime || a.mime });
+    if (!navigator.canShare || !navigator.canShare({ files: [file] })) return toast('Цей пристрій не підтримує надсилання файлів — скористайтеся «Завантажити»');
+    await navigator.share({ files: [file], title: a.name });
+  } catch (e) { if (e.name !== 'AbortError') toast(e.message); }
+};
+ACTS.attdel = async d => {
+  if (!isLead()) return;
+  const a = attOf(d); if (!a) return;
+  if (!await ask(`Прибрати додаток «${a.name}» зі списку додатків до наказу?\n\nКопія файлу лишиться на Google Диску в теці «Сформовані документи / Додатки до наказів».`, 'Прибрати')) return;
+  await saveOrderAtts(d.k, orderAtts(d.k).filter(f => !(f.key ? f.key === a.key : f.name === a.name && f.at === a.at)));
+  toast('Додаток прибрано'); render();
+};
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (!el.dataset || !el.dataset.attup || !el.files || !el.files.length) return;
+  const files = [...el.files], k = el.dataset.attup; el.value = '';
+  addOrderAtts(k, files).then(n => { if (n) toast(n === 1 ? 'Додаток збережено' : 'Додатки збережено: ' + n); render(); })
+    .catch(err => { toast('Додаток не збережено: ' + err.message); render(); });
+});
+FORMS.orderattmail = async (d, k, f) => {
+  const list = orderAtts(k), sel = list.filter((x, i) => d['att' + i]);
+  if (!sel.length) return toast('Виберіть хоча б один додаток');
+  const email = normEmails(d.email);
+  if (!email) return toast('Вкажіть коректний email (кілька адрес — через кому)');
+  const t = attTask(k), no = t ? tripOrderNo(t) : '', [m, b] = k.split('_');
+  const subj = `Додатки до наказу${no ? ' № ' + no : ''} — бригада ${b}, ${monthName(m)}`;
+  if (MODE === 'demo') { UI.dirty = false; await ask(`ДЕМО: у робочій версії «${subj}» буде надіслано на ${email}.\n\nВкладення:\n${sel.map(x => '📎 ' + x.name).join('\n')}`, 'Зрозуміло', 'Закрити'); return; }
+  if (!navigator.onLine) return toast('Потрібен інтернет');
+  toast('Надсилаю…');
+  const objs = t ? [...new Set(tripTasks(t).map(x => objShort(x.objectId)))].join(', ') : '';
+  const r = await api({ action: 'mailfiles', email, subject: subj, text: subj + (objs ? '. Обʼєкти: ' + objs : '') + '. Додатки — у вкладенні.', files: sel.map(x => ({ key: x.key, name: x.name })) }, 180000).catch(x => ({ ok: false, error: x.message }));
+  if (!r.ok) return toast('Не надіслано: ' + r.error);
+  await rememberEmail(email).catch(() => {});
+  UI.dirty = false; savedMsg('Додатки надіслано на ' + (r.to || email)); render();
 };
