@@ -35,7 +35,7 @@ const HUBS = {
   ohs: () => [['#/brief', 'Інструктажі'], ['#/acq', 'Ознайомлення'], ['#/docs', 'Інструкції'], ['#/nd', 'НД'], ['#/ackmatrix', 'Журнал ознайомлення']],
   equip: () => [['#/equip', 'Прилади'], ['#/kit', 'Комплектація авто'], ['#/kitnorm', 'Норми комплектації', isLead()]],
   tech: () => [['#/cars', 'Автомобілі та генератори'], ['#/stock', 'Склад матеріалів'], ['#/fuel', 'Паливо'], ['#/norms', 'Норми матеріалів']],
-  settings: () => [['#/settings', 'Загальні'], ['#/access', 'Доступ', isLead()], ['#/archive', 'Архів протоколів', isLead()], ['#/cf', 'Cloudflare', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/templates', 'Шаблони документів', isLead() && isCf()], ['#/mailcfg', 'Пошта (листи з порталу)', isLead() && isCf()], ['#/oldimport', 'Імпорт зі старого порталу', isLead() && typeof isGs === 'function' && isGs()], ['#/migrate', 'Перенесення в НК ВЛНК', isLead() && isCf() && !(typeof isGs === 'function' && isGs())], ['#/msexport', 'Перенесення на Microsoft 365', isLead() && isCf()], ['#/m365', 'Microsoft 365', (isLead() || isM365()) && !isCf()]]
+  settings: () => [['#/settings', 'Загальні'], ['#/access', 'Доступ', isLead()], ['#/archive', 'Архів протоколів', isLead()], ['#/templates', 'Шаблони документів', isLead() && isSrv()], ['#/mailcfg', 'Пошта (листи з порталу)', isLead() && isSrv()], ['#/msexport', 'Перенесення на Microsoft 365', isLead() && isSrv()], ['#/m365', 'Microsoft 365', (isLead() || isM365()) && !isSrv()]]
 };
 /** Назва розділу в заголовку екрана (для розділів, зібраних з кількох колишніх екранів). */
 const HUB_TITLE = { people: 'Люди', ohs: 'Охорона праці й документи', equip: 'Обладнання', tech: 'Техніка й матеріали', plan: 'Планування' };
@@ -444,7 +444,7 @@ ACTS.install = async () => { if (!installPrompt) return; installPrompt.prompt();
 function showLogin(reauth) {
   $('#app').hidden = true;
   const L = $('#login'); L.hidden = false;
-  if (typeof isCf === 'function' && isCf()) return cfShowLogin(reauth);
+  if (typeof isSrv === 'function' && isSrv()) return srvShowLogin(reauth);
   if (isM365()) {
     L.innerHTML = `<div class="login">
       <img class="login-logo" src="icons/logo.png" alt="НК ВЛНК">
@@ -544,10 +544,10 @@ async function start() {
   MODE = LS.get('mode') || MODE; ME = LS.json('user') || ME;
   CFG = { ...(window.VLNK_CONFIG || {}) };
   CFG.api = LS.get('api') || CFG.api || '';
-  if (isCf()) {
+  if (isSrv()) {
     // повернення зі сторінки входу Google / Microsoft
     let r = null;
-    try { r = await cfHandleRedirect(); } catch (e) { toast('Вхід: ' + e.message); }
+    try { r = await loginRedirect(); } catch (e) { toast('Вхід: ' + e.message); }
     if (r) { await IDB.open('vlnk'); return doLogin(r); }
   }
   if (isM365()) {
@@ -801,8 +801,8 @@ function pushCard() {
   else { st = '<span class="mute">вимкнено на цьому пристрої</span>'; btns = '<button type="button" class="btn small primary" data-act="pushon">📲 Увімкнути</button>'; }
   let h = `<div class="f"><span>Стан</span><div class="small">${st}</div><div class="row gap wrap">${btns}</div></div>
     <p class="small mute">Як у месенджерах: телефон покаже сповіщення про нові й змінені завдання, новини та PDF-матеріали, навіть коли портал закрито. Увімкніть на кожному телефоні окремо.</p>`;
-  if (isLead() && MODE === 'live' && pushIsCf()) h += `<p class="small mute">Сервер сповіщень — вбудований у портал${(typeof isGs === 'function' && isGs()) ? '' : ' (Cloudflare)'}, налаштовувати нічого не потрібно. Кожен працівник вмикає сповіщення на своєму телефоні кнопкою «Увімкнути».</p>`;
-  if (isLead() && MODE === 'live' && !pushIsCf()) {
+  if (isLead() && MODE === 'live' && pushIsSrv()) h += `<p class="small mute">Сервер сповіщень — вбудований у портал, налаштовувати нічого не потрібно. Кожен працівник вмикає сповіщення на своєму телефоні кнопкою «Увімкнути».</p>`;
+  if (isLead() && MODE === 'live' && !pushIsSrv()) {
     h += `<details class="pushadm"${url ? '' : ' open'}><summary class="small"><b>⚙️ Сервер сповіщень (керівник)</b> — ${url ? '<span class="ok">підключено</span>' : '<span class="warn">не підключено</span>'}</summary>
       <ol class="small">
         <li>Відкрийте <b>script.google.com</b> → «Новий проєкт», вставте вміст файлу <b>Push.gs</b> (замість усього тексту) і збережіть.</li>

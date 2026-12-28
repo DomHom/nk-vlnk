@@ -996,7 +996,7 @@ FORMS.invite = async (d, id) => {
   await applyLocal('Персонал', r.row);
   if (r.access) { DB.access = r.access; LS.set('access', JSON.stringify(r.access)); }
   delete UI.draft['invite:' + id]; UI.dirty = false;
-  await ask(`${r.mailed ? 'Запрошення надіслано на ' + email : 'Збережено'}.${r.mailError ? '\n\nЛист не надіслано: ' + r.mailError : ''}\n\nEmail для входу: ${email}\n${isCf() ? 'Вхід — кнопкою «Увійти через Google» (або Microsoft для корпоративної адреси) з цією адресою.' : 'Вхід — за кодом, що приходить на цю пошту.'}`, 'Гаразд', 'Закрити');
+  await ask(`${r.mailed ? 'Запрошення надіслано на ' + email : 'Збережено'}.${r.mailError ? '\n\nЛист не надіслано: ' + r.mailError : ''}\n\nEmail для входу: ${email}\n${isSrv() ? 'Вхід — кнопкою «Увійти через Google» (або Microsoft для корпоративної адреси) з цією адресою.' : 'Вхід — за кодом, що приходить на цю пошту.'}`, 'Гаразд', 'Закрити');
   go('#/access');
 };
 
@@ -1126,7 +1126,7 @@ FORMS.idkcontract = async (d, id, f) => {
         if (!navigator.onLine) return toast('Щоб додати копію договору, потрібен інтернет');
         toast('Завантажую копію договору…');
         const name = safeFile(`Договір ІДК № ${d.no} від ${uaDate(d.date)}`) + ((x.name.match(/\.[A-Za-z0-9]{2,5}$/) || [''])[0]);
-        const key = await cfPutGen(['Сформовані документи', 'Договори ІДК'], name, b64ToBytes(x.data), x.mime);
+        const key = await srvPutGen(['Сформовані документи', 'Договори ІДК'], name, b64ToBytes(x.data), x.mime);
         await IDB.putMany('files', [[key, { name, mime: x.mime, data: x.data }]]);
         fl = { fileKey: key, fileName: name, fileData: '' };
       }
@@ -1142,7 +1142,7 @@ async function idkContractFile(c) {
   if (!c.fileKey) throw new Error('Копію не додано');
   const hit = await IDB.get('files', c.fileKey); if (hit) return hit;
   if (!navigator.onLine) throw new Error('Файл ще не збережено на пристрої, а інтернету немає');
-  const r = await cfKeyFetch(c.fileKey), f = { name: c.fileName || r.name, mime: r.mime, data: bytesToB64(r.buf) };
+  const r = await srvKeyFetch(c.fileKey), f = { name: c.fileName || r.name, mime: r.mime, data: bytesToB64(r.buf) };
   try { await IDB.putMany('files', [[c.fileKey, f]]); } catch (e) { /* кеш не обовʼязковий */ }
   return f;
 }
@@ -1235,7 +1235,7 @@ document.addEventListener('change', async e => {
     else {
       if (!navigator.onLine) return toast('Щоб додати копію протоколу, потрібен інтернет');
       toast('Завантажую копію протоколу…');
-      const key = await cfPutGen(['Сформовані документи', 'Протоколи ІДК'], name, b64ToBytes(x.data), x.mime);
+      const key = await srvPutGen(['Сформовані документи', 'Протоколи ІДК'], name, b64ToBytes(x.data), x.mime);
       await IDB.putMany('files', [[key, { name, mime: x.mime, data: x.data }]]);
       m[y] = { fileKey: key, fileName: name, at: today(), by: meShort() };
     }
@@ -2477,7 +2477,7 @@ async function addOrderAtts(k, files) {
     if (MODE === 'demo') rec = { name: file.name, mime: x.mime, fileData: 'data:' + x.mime + ';base64,' + x.data };
     else {
       toast(`Завантажую ${done + 1} з ${files.length}: ${file.name}…`);
-      const key = await cfPutGen(['Сформовані документи', 'Додатки до наказів'], name, b64ToBytes(x.data), x.mime);
+      const key = await srvPutGen(['Сформовані документи', 'Додатки до наказів'], name, b64ToBytes(x.data), x.mime);
       await IDB.putMany('files', [[key, { name: file.name, mime: x.mime, data: x.data }]]);
       rec = { key, name: file.name, mime: x.mime };
     }

@@ -1,11 +1,7 @@
 /* Портал ВЛНК — формування документів Excel (.xlsx) на телефоні, без сервера */
 'use strict';
 
-const EXCEL_URLS = [
-  'js/lib/exceljs.min.js', // власна копія — корпоративна мережа може блокувати cdnjs
-  'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
-  'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'
-];
+const EXCEL_URLS = ['js/lib/exceljs.min.js']; // власна копія в порталі, без сторонніх CDN
 function loadExcel() {
   if (window.ExcelJS) return Promise.resolve();
   return EXCEL_URLS.reduce((p, url) => p.catch(() => new Promise((res, rej) => {
@@ -112,8 +108,8 @@ FORMS.gen = async d => {
     const file = new File([blob], name, { type: blob.type });
     const share = navigator.canShare && navigator.canShare({ files: [file] });
     out.innerHTML = card('Готово', `<p><b>${esc(name)}</b></p><div class="row gap"><button class="btn primary" id="saveDoc">Завантажити</button>${share ? '<button class="btn ghost" id="shareDoc">Надіслати (пошта, месенджер)</button>' : ''}</div>`);
-    // на пошту — через сервер порталу (Cloudflare + Brevo)
-    const canMail = MODE === 'live' && typeof isCf === 'function' && isCf();
+    // на пошту — через сервер порталу (Google Apps Script + Brevo)
+    const canMail = MODE === 'live' && typeof isSrv === 'function' && isSrv();
     if (canMail) {
       const rec = recentEmails();
       out.querySelector('.card').insertAdjacentHTML('beforeend', `<div class="genmail"><label class="f"><span>Надіслати на пошту</span><input id="genmailto" type="text" inputmode="email" autocomplete="off" list="genmailrec" value="${esc(rec[0] || '')}" placeholder="name@example.com"><small>Кілька адрес — через кому.</small></label><datalist id="genmailrec">${rec.map(e => `<option value="${esc(e)}">`).join('')}</datalist><button class="btn primary" id="mailDoc">✉ Надіслати на пошту</button></div>`);
@@ -123,7 +119,7 @@ FORMS.gen = async d => {
         if (!navigator.onLine) return toast('Потрібен інтернет');
         const btn = $('#mailDoc'); btn.disabled = true; toast('Надсилаю…');
         try {
-          const key = await cfPutGen(['Сформовані документи', ym(today())], name, new Uint8Array(buf), blob.type);
+          const key = await srvPutGen(['Сформовані документи', ym(today())], name, new Uint8Array(buf), blob.type);
           const r = await api({ action: 'mailfiles', email, subject: name.replace(/\.xlsx$/, ''), text: name.replace(/\.xlsx$/, '') + ' — у вкладенні.', files: [{ key, name }] }, 120000).catch(e => ({ ok: false, error: e.message }));
           if (!r.ok) throw new Error(r.error);
           await rememberEmail(email).catch(() => {});

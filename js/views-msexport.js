@@ -1,4 +1,4 @@
-/* Портал ВЛНК+ — перенесення на Microsoft 365 (SharePoint) без підключення застосунку через ІТ.
+/* НК ВЛНК — перенесення на Microsoft 365 (SharePoint) без підключення застосунку через ІТ.
    Формує пакет для сайту SharePoint «ВЛНК»:
    1) по одному файлу Excel на кожну таблицю порталу (таблиця Excel → «Створити список → З Excel» у SharePoint);
    2) усі файли порталу (накази, протоколи з версіями, НД, сертифікати, обладнання, авто) у тих самих теках,
@@ -10,14 +10,14 @@ const MSX_SLOTS = { file: ['file', 'fileName', 'fileId'], pass: ['passFile', 'pa
 const MSX_LIB = '2 Файли для бібліотеки/';
 const MSX_MAXCELL = 32000; // Excel: не більше 32 767 символів у клітинці
 
-/** Повні дані з сервера Cloudflare (без видалених рядків). У демо — локальні дані. */
+/** Повні дані з сервера порталу (без видалених рядків). У демо — локальні дані. */
 async function msxData() {
-  if (MODE !== 'live' || !isCf()) {
+  if (MODE !== 'live' || !isSrv()) {
     const out = {};
     Object.keys(DB.data).forEach(t => { const rows = all(t); if (rows.length) out[t] = rows.map(r => ({ ...r })); });
     return out;
   }
-  const res = await cfApi({ action: 'sync', since: 0, changes: [] }, 300000);
+  const res = await srvApi({ action: 'sync', since: 0, changes: [] }, 300000);
   if (!res.ok) throw new Error(res.error === 'AUTH' ? 'Сесія завершилась — увійдіть знову' : res.error || 'Сервер не відповів');
   const out = {};
   Object.entries(res.data || {}).forEach(([t, rows]) => {
@@ -68,7 +68,7 @@ async function msxWorkbook(t, rows, data) {
   const hasFiles = rows.some(r => msxFilesOf(t, r).length);
   if (hasFiles) extra.push(['Файл у бібліотеці', r => msxFilesOf(t, r).filter(f => !f.ver).map(f => msxPath(f.key)).join('; ')]);
 
-  const wb = new ExcelJS.Workbook(); wb.creator = CFG.appName || 'Портал ВЛНК+'; wb.created = new Date();
+  const wb = new ExcelJS.Workbook(); wb.creator = CFG.appName || 'НК ВЛНК'; wb.created = new Date();
   const sheet = String(t).replace(/[[\]:*?/\\]/g, '_').slice(0, 31);
   const ws = wb.addWorksheet(sheet);
   const cols = keys.concat(extra.map(e => e[0]));
@@ -91,7 +91,7 @@ async function msxWorkbook(t, rows, data) {
 
 function msxGuide(stat) {
   return [
-    'ПЕРЕНЕСЕННЯ ПОРТАЛУ «' + (CFG.appName || 'Портал ВЛНК+') + '» НА MICROSOFT 365 (SHAREPOINT)',
+    'ПЕРЕНЕСЕННЯ ПОРТАЛУ «' + (CFG.appName || 'НК ВЛНК') + '» НА MICROSOFT 365 (SHAREPOINT)',
     'Сформовано: ' + new Date().toLocaleString('uk-UA') + (ME ? ' — ' + (ME.name || ME.email) : ''),
     'Сайт SharePoint: ' + ((CFG.m365 || {}).site || 'https://cloudtsoua.sharepoint.com/teams/vlnk'),
     '',
@@ -114,7 +114,7 @@ function msxGuide(stat) {
     'Стовпець «Файл у бібліотеці» у списках показує, де лежить файл рядка (тека/назва).',
     '',
     'ЗАУВАЖЕННЯ',
-    '• Портал ВЛНК+ на Cloudflare продовжує працювати; цей архів — знімок даних на момент формування. Перед остаточним переходом сформуйте його ще раз.',
+    '• Портал «' + (CFG.appName || 'НК ВЛНК') + '» продовжує працювати; цей архів — знімок даних на момент формування. Перед остаточним переходом сформуйте його ще раз.',
     '• Довгі тексти, довші за 32 000 символів, у Excel обрізано — повні дані є у vlnk-data.json.',
     stat.skipped.length ? '• Порожні таблиці (списки не створено): ' + stat.skipped.join(', ') + '.' : null,
     stat.bad ? '• Не вдалося завантажити файлів: ' + stat.bad + ' — див. «Помилки.txt».' : null
@@ -180,7 +180,7 @@ FORMS.msexport = async d => {
           else {
             const hit = !j.f.ver ? await IDB.get('files', j.f.key) : null;
             if (hit) bytes = b64ToBytes(hit.data);
-            else if (MODE === 'live' && isCf()) { const g = await cfGetFile(j.t, j.r.id, j.f.slot, j.f.ver); if (!g.ok) throw new Error(g.error); bytes = new Uint8Array(g.bytes); }
+            else if (MODE === 'live' && isSrv()) { const g = await srvGetFile(j.t, j.r.id, j.f.slot, j.f.ver); if (!g.ok) throw new Error(g.error); bytes = new Uint8Array(g.bytes); }
             else throw new Error('файл недоступний у демо');
           }
           zip.push({ name: path, data: bytes }); seen.add(path); stat.files++;
@@ -190,7 +190,7 @@ FORMS.msexport = async d => {
       log(`Файлів: ${stat.files}${stat.bad ? ', не вдалося: ' + stat.bad : ''}`);
     }
     if (d.json) {
-      const json = JSON.stringify({ app: CFG.appName || 'Портал ВЛНК+', ver: VER, exportedAt: new Date().toISOString(), lists: Object.fromEntries(tables.map(t => [t, 'vlnk_' + spSlug(t)])), data }, null, 1);
+      const json = JSON.stringify({ app: CFG.appName || 'НК ВЛНК', ver: VER, exportedAt: new Date().toISOString(), lists: Object.fromEntries(tables.map(t => [t, 'vlnk_' + spSlug(t)])), data }, null, 1);
       zip.push({ name: '3 Резервна копія/vlnk-data.json', data: new TextEncoder().encode(json) });
     }
     if (errs.length) zip.push({ name: 'Помилки.txt', data: new TextEncoder().encode('\ufeff' + errs.join('\r\n')) });
@@ -198,7 +198,7 @@ FORMS.msexport = async d => {
     const blob = zipBlob(zip);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'ВЛНК+ для Microsoft 365 ' + today() + '.zip';
+    a.download = (CFG.appName || 'НК ВЛНК') + ' для Microsoft 365 ' + today() + '.zip';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     log(`Готово: ${(blob.size / 1048576).toFixed(1)} МБ.`);

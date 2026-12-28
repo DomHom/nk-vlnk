@@ -1,8 +1,8 @@
-/* Портал ВЛНК+ — шаблони документів і формування документів у браузері (без Google Apps Script).
+/* НК ВЛНК — шаблони документів і формування документів у браузері.
    • «Шаблони документів» (Налаштування): стандартні шаблони табелів для замовника, списання ПММ і вимог на матеріали,
      а також власні шаблони актів і протоколів. Кожен шаблон можна завантажити, змінити в Word/Excel і завантажити назад.
    • Поля в шаблоні: {{назва}} — значення; {{#список.поле}} у рядку таблиці — рядок повторюється для кожного елемента списку.
-   • Кнопки «Табеля для замовника», «Списання ПММ», «Списання матеріалів» на Cloudflare формують файли тут, у браузері:
+   • Кнопки «Табеля для замовника», «Списання ПММ», «Списання матеріалів» формують файли тут, у браузері:
      файли завантажуються на пристрій і зберігаються в порталі (картка обʼєкта → посилання на файли). */
 'use strict';
 
@@ -36,7 +36,7 @@ const TPL_KINDS = ['Акт', 'Протокол', 'Інше'];
 const TPL_COMMON_FIELDS = 'today, todayWords, year, objectName, objectShort, customer, customerSign, contact, contactPos, soOrder, soSubOrder, icp, from, to, period, brigade, leader, methods, workType, diameters, requestNo, orderNo, orderDate, car, lab, headPosition, headName; список w: n, pib, short, posada, tabNo';
 
 // ───────── бібліотеки ─────────
-const ZIP_URLS = ['js/lib/jszip.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js'];
+const ZIP_URLS = ['js/lib/jszip.min.js']; // власна копія в порталі, без сторонніх CDN
 function loadZip() {
   if (window.JSZip) return Promise.resolve();
   return ZIP_URLS.reduce((p, url) => p.catch(() => new Promise((res, rej) => {
@@ -238,22 +238,18 @@ async function fillTemplate(buf, ext, data) { return ext === 'docx' ? fillDocx(b
 const tplStd = code => TPL_STD.find(s => s.code === code);
 /** Власний (завантажений) шаблон для стандартного коду, якщо є. */
 const tplOwn = code => all(TPL_T).filter(r => r.code === code && r.fileKey).sort((a, b) => num(b.updatedAt) - num(a.updatedAt))[0] || null;
-async function cfKeyFetch(key) {
-  if (typeof isGs === 'function' && isGs()) {
-    const j = await gsPost({ action: 'getfile', key }, 300000);
-    if (!j.ok) throw new Error(j.error || 'файл не завантажився');
-    return { buf: b64ToBytes(j.data).buffer, name: j.name || key.split('/').pop(), mime: j.mime || '' };
-  }
-  const r = await fetch(cfUrl('api/file?' + new URLSearchParams({ key })), { headers: { Authorization: 'Bearer ' + (LS.get('token') || '') }, cache: 'no-store' });
-  if (!r.ok || /json/.test(r.headers.get('Content-Type') || '')) { const j = await r.json().catch(() => ({})); throw new Error(j.error || 'файл не завантажився (' + r.status + ')'); }
-  return { buf: await r.arrayBuffer(), name: decodeURIComponent(r.headers.get('X-File-Name') || key.split('/').pop()), mime: r.headers.get('Content-Type') || '' };
+/** Файл зі сховища порталу (Google Диск) за ключем. */
+async function srvKeyFetch(key) {
+  const j = await gsPost({ action: 'getfile', key }, 300000);
+  if (!j.ok) throw new Error(j.error || 'файл не завантажився');
+  return { buf: b64ToBytes(j.data).buffer, name: j.name || key.split('/').pop(), mime: j.mime || '' };
 }
 async function tplBytes(code) {
   const own = tplOwn(code);
   if (own) {
     const hit = await IDB.get('files', own.fileKey);
     if (hit) return { buf: b64ToBytes(hit.data).buffer, ext: own.ext || tplStd(code).ext, own };
-    const f = await cfKeyFetch(own.fileKey);
+    const f = await srvKeyFetch(own.fileKey);
     try { await IDB.putMany('files', [[own.fileKey, { name: f.name, mime: f.mime, data: bytesToB64(f.buf) }]]); } catch (e) { /* кеш не обовʼязковий */ }
     return { buf: f.buf, ext: own.ext || tplStd(code).ext, own };
   }
@@ -277,24 +273,16 @@ function loadTplPack() {
 }
 
 // ───────── збереження сформованих файлів ─────────
-/** Файл у сховище порталу (R2) у теку dir; повертає ключ. */
-async function cfPutGen(dir, name, bytes, mime) {
-  if (typeof isGs === 'function' && isGs()) {
-    const j = await gsPost({ action: 'uploadgen', dir: dir.join('/'), name, mime, data: bytesToB64(bytes) }, 300000);
-    if (!j.ok) throw new Error(j.error);
-    return j.key;
-  }
-  const r = await fetch(cfUrl('api/upload?' + new URLSearchParams({ action: 'uploadgen', dir: dir.join('/'), name, mime })), {
-    method: 'PUT', headers: { Authorization: 'Bearer ' + (LS.get('token') || ''), 'Content-Type': mime || 'application/octet-stream' }, body: bytes
-  });
-  const j = await r.json().catch(() => ({ ok: false, error: 'Сервер повернув помилку ' + r.status }));
-  if (!j.ok) throw new Error(j.error === 'Невідома дія' ? 'оновіть сервер порталу (Cloudflare)' : j.error);
+/** Файл у сховище порталу (Google Диск) у теку dir; повертає ключ. */
+async function srvPutGen(dir, name, bytes, mime) {
+  const j = await gsPost({ action: 'uploadgen', dir: dir.join('/'), name, mime, data: bytesToB64(bytes) }, 300000);
+  if (!j.ok) throw new Error(j.error === 'Невідома дія' ? 'оновіть сервер порталу (Google Apps Script)' : j.error);
   return j.key;
 }
 const genLink = key => '#/gfile/' + encodeURIComponent(key);
-/** Після формування: якщо вказано email — файли листом (сервер Cloudflare, поштовий сервіс Brevo). */
+/** Після формування: якщо вказано email — файли листом (сервер порталу, поштовий сервіс Brevo). */
 async function mailGenerated(saved, email, subject) {
-  if (!email || !(MODE === 'live' && isCf()) || !navigator.onLine) return {};
+  if (!email || !(MODE === 'live' && isSrv()) || !navigator.onLine) return {};
   const files = saved.filter(f => f.key).map(f => ({ key: f.key, name: f.name }));
   if (!files.length) return {};
   const r = await api({ action: 'mailfiles', email, subject, text: subject + '. Файли — у вкладенні.', files }, 120000).catch(e => ({ ok: false, error: e.message }));
@@ -309,7 +297,7 @@ async function deliverFiles(files, dir, zipName, download = true) {
   const out = [];
   for (const f of files) {
     let key = '';
-    if (MODE === 'live' && isCf()) key = await cfPutGen(dir, f.name, f.bytes, f.mime);
+    if (MODE === 'live' && isSrv()) key = await srvPutGen(dir, f.name, f.bytes, f.mime);
     out.push({ name: f.name, key, url: key ? genLink(key) : '' });
   }
   if (download) {
@@ -414,7 +402,7 @@ async function genMatLocal(mat) {
   return { ok: true, row, local: true, ...ml };
 }
 
-/** Виклик із cfApi: документи формуються в браузері, бо сервера Apps Script на Cloudflare немає. */
+/** Виклик із srvApi: документи формуються в браузері за шаблонами, а сервер лише зберігає файли й надсилає листи. */
 async function genLocal(action, body) {
   try {
     if (action === 'genobjdocs') return await genObjDocsLocal(body.docs);
@@ -423,8 +411,8 @@ async function genLocal(action, body) {
   } catch (e) { return { ok: false, error: String(e.message || e) }; }
   return { ok: false, error: 'Невідома дія' };
 }
-/** На Cloudflare документи формуються в браузері: email не обовʼязковий (листи не надсилаються). */
-const docsLocal = () => typeof isCf === 'function' && isCf();
+/** Документи формуються в браузері: email не обовʼязковий (без нього файли лише завантажуються). */
+const docsLocal = () => typeof isSrv === 'function' && isSrv();
 /** Пояснення під кнопкою формування: де будуть файли. */
 const docsWhere = (folder, from) => docsLocal()
   ? `«⬇ Сформувати й завантажити» — файли завантажаться на цей пристрій; «✉ Сформувати й надіслати» — файли прийдуть листом на вказаний email. В обох випадках копія зберігається в порталі (тека «${esc(folder)} / ${esc(String(from).slice(0, 7))}»), посилання зʼявляться тут. Шаблони можна змінити: <a href="#/templates">Налаштування → Шаблони документів</a>.`
@@ -446,7 +434,7 @@ ROUTES.gfile = key => {
 ACTS.gfiledl = async d => {
   try {
     if (!navigator.onLine) { const hit = await IDB.get('files', d.k); if (!hit) return toast('Потрібен інтернет'); return saveFile(hit.name, new Blob([b64ToBytes(hit.data)], { type: hit.mime })); }
-    const f = await cfKeyFetch(d.k);
+    const f = await srvKeyFetch(d.k);
     await saveFile(f.name, new Blob([f.buf], { type: f.mime }));
   } catch (e) { toast('Не вдалося: ' + e.message); }
 };
@@ -494,11 +482,11 @@ async function tplReadInput(inp) {
   return { name: f.name, ext: ext.toLowerCase(), bytes: new Uint8Array(await f.arrayBuffer()) };
 }
 async function tplStore(f, row) {
-  if (MODE !== 'live' || !isCf()) throw new Error('шаблони зберігаються лише на робочому порталі');
+  if (MODE !== 'live' || !isSrv()) throw new Error('шаблони зберігаються лише на робочому порталі');
   if (!navigator.onLine) throw new Error('потрібен інтернет');
   // перевірка: файл має відкриватися
   if (f.ext === 'xlsx') { await loadExcel(); await new ExcelJS.Workbook().xlsx.load(f.bytes.buffer); } else { await loadZip(); const z = await JSZip.loadAsync(f.bytes); if (!z.file('word/document.xml')) throw new Error('це не документ Word (.docx)'); }
-  const key = await cfPutGen(['Шаблони документів'], f.name, f.bytes, mimeOfExt(f.ext));
+  const key = await srvPutGen(['Шаблони документів'], f.name, f.bytes, mimeOfExt(f.ext));
   return save(TPL_T, { ...row, fileKey: key, fileName: f.name, ext: f.ext, by: ME.name || ME.email });
 }
 document.addEventListener('change', async e => {
@@ -582,7 +570,7 @@ FORMS.tplgen = async (d, id) => {
   try {
     toast('Формую документ…');
     const hit = await IDB.get('files', r.fileKey);
-    const buf = hit ? b64ToBytes(hit.data).buffer : (await cfKeyFetch(r.fileKey)).buf;
+    const buf = hit ? b64ToBytes(hit.data).buffer : (await srvKeyFetch(r.fileKey)).buf;
     const data = tplTaskData(t), o = taskObj(t) || {};
     const bytes = await fillTemplate(buf, r.ext, data);
     const name = safeFile(`${r.title} ${o.short || ''} ${uaDate(t.dateFrom)}`) + '.' + r.ext;

@@ -339,7 +339,7 @@ ACTS.tabmail = async d => {
     if (wantT) built.push(await tabBuild(d.m, d.h));
     if (wantO) built.push(await ohrBuild(d.m));
     const files = [];
-    for (const f of built) files.push({ key: await cfPutGen(['Сформовані документи', d.m], f.name, new Uint8Array(f.buf), XLSX_TYPE), name: f.name });
+    for (const f of built) files.push({ key: await srvPutGen(['Сформовані документи', d.m], f.name, new Uint8Array(f.buf), XLSX_TYPE), name: f.name });
     const subject = [wantT ? 'Табель' : '', wantO ? 'журнал і табель ОХР' : ''].filter(Boolean).join(', ').replace(/^ж/, 'Ж') + ' ВЛНК — ' + monthName(d.m);
     const r = await api({ action: 'mailfiles', email, subject, text: subject + '. Файли — у вкладенні.', files }, 180000).catch(e => ({ ok: false, error: e.message }));
     if (!r.ok) throw new Error(r.error);

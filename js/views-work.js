@@ -808,7 +808,7 @@ FORMS.objdocs = async (d, id) => {
   const t = get('Завдання', id); if (!t) return toast('Завдання не знайдено');
   const o = taskObj(t) || {};
   const x = objDocsData(t);
-  // на Cloudflare: «⬇ Сформувати й завантажити» — лише на пристрій; «✉ Сформувати й надіслати» — лише на пошту (обидва зберігають файли в порталі)
+  // «⬇ Сформувати й завантажити» — лише на пристрій; «✉ Сформувати й надіслати» — лише на пошту (обидва зберігають файли в порталі)
   const dl = docsLocal() && d._mode === 'download';
   { const fm = document.querySelector('form[data-form="objdocs"] input[name="_mode"]'); if (fm) fm.value = 'mail'; }
   const email = dl ? '' : normEmails(d.email);
@@ -999,7 +999,7 @@ FORMS.matreq = async (d, id) => {
   const o = taskObj(t) || {};
   const x = matData(t), r = matRecipient(o);
   if (!(x.film > 0)) return toast('Рентгенплівка не використовувалась');
-  // на Cloudflare: «⬇ Сформувати й завантажити» — лише на пристрій; «✉ Сформувати й надіслати» — лише на пошту (обидва зберігають файли в порталі)
+  // «⬇ Сформувати й завантажити» — лише на пристрій; «✉ Сформувати й надіслати» — лише на пошту (обидва зберігають файли в порталі)
   const dl = docsLocal() && d._mode === 'download';
   { const fm = document.querySelector('form[data-form="matreq"] input[name="_mode"]'); if (fm) fm.value = 'mail'; }
   const email = dl ? '' : normEmails(d.email);
@@ -1127,7 +1127,7 @@ FORMS.pmm = async (d, id) => {
   const o = taskObj(t) || {};
   const x = pmmData(t);
   if (!x.gens.length) return toast('Немає роботи електростанції у звітах');
-  // на Cloudflare: «⬇ Сформувати й завантажити» — лише на пристрій; «✉ Сформувати й надіслати» — лише на пошту (обидва зберігають файли в порталі)
+  // «⬇ Сформувати й завантажити» — лише на пристрій; «✉ Сформувати й надіслати» — лише на пошту (обидва зберігають файли в порталі)
   const dl = docsLocal() && d._mode === 'download';
   { const fm = document.querySelector('form[data-form="pmm"] input[name="_mode"]'); if (fm) fm.value = 'mail'; }
   const email = dl ? '' : normEmails(d.email);

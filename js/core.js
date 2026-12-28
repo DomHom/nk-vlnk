@@ -1,15 +1,16 @@
 /* Портал ВЛНК — ядро: утиліти, локальна база (IndexedDB), синхронізація, розрахунки */
-/** Назва порталу (на новому ресурсі Cloudflare — «Портал ВЛНК+»). */
+/** Назва порталу (config.js → appName, «НК ВЛНК»). */
 const APP_NAME = (window.VLNK_CONFIG && window.VLNK_CONFIG.appName) || 'Портал ВЛНК';
 if (document.title !== APP_NAME) document.title = APP_NAME;
 'use strict';
 
-const VER = '1.9.94';
+const VER = '1.9.95';
 /** Мінімальна версія серверного коду (Code.gs), з якою працює цей застосунок. */
 const NEED_API = '1.9.0';
 const CORP_RE = /@([a-z0-9-]+\.)*tsoua\.com$/i; // корпоративні адреси
 /** Що нового — показується один раз після оновлення (коротко, для працівників). */
 const CHANGES = {
+  '1.9.95': ['Порядок у порталі: прибрано все, що лишилося від «Портал ВЛНК+» і сервера Cloudflare (сторінки «Cloudflare», «Перенесення в НК ВЛНК» і «Імпорт зі старого порталу», запасні завантаження бібліотек зі сторонніх сайтів). Портал працює лише з сервером НК ВЛНК (Google) і власними копіями бібліотек'],
   '1.9.94': ['Додатки до наказу на відрядження: біля наказу кнопка «📎 Додатки» — керівник додає файли (PDF, фото, Word, Excel), усі можуть завантажити їх на телефон або надіслати на пошту одним листом'],
   '1.9.93': ['Накази на відрядження: виправлено завантаження наказу (раніше «⏳ очікує відправки» не зникало); завантажений наказ тепер видно на картці бригади з кнопками «⬇ Завантажити» і «✉ На пошту»'],
   '1.9.92': ['Звільнення працівників: у картці працівника кнопка «🚪 Звільнити» (дата, наказ, причина, закриття доступу до порталу); звільнені — на вкладці Люди → «Звільнені», не показуються в персоналі, бригадах, інструктажах і ЗІЗ, але лишаються в табелях і документах за періоди до звільнення; звільнення можна скасувати'],
@@ -470,7 +471,7 @@ async function applyLocal(t, row) { putMem(t, row); await IDB.putMany('rows', [[
 // ───────── синхронізація ─────────
 async function api(body, timeoutMs = 90000) {
   if (typeof isM365 === 'function' && isM365() && MODE !== 'demo') return m365Api(body); // Microsoft 365 замість Apps Script
-  if (typeof isCf === 'function' && isCf() && MODE !== 'demo') return cfApi(body, timeoutMs); // власний сервер Cloudflare
+  if (typeof isSrv === 'function' && isSrv() && MODE !== 'demo') return srvApi(body, timeoutMs); // сервер НК ВЛНК (Google Apps Script)
   const ctl = new AbortController();
   const tm = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -650,23 +651,16 @@ async function notifFlush() {
 
 // ───────── push-сповіщення на телефон (окремий сервер Push.gs; працюють і коли портал закрито) ─────────
 const PUSH_T = ['Завдання', 'Новини', 'Протоколи'];
-const pushIsCf = () => typeof isCf === 'function' && isCf();
-const pushApi = () => pushIsCf() ? (typeof isGs === 'function' && isGs() ? CFG.gsApi : cfUrl('api/push')) : (typeof isM365 === 'function' && isM365()) ? '' : String(setting('pushApi', '') || LS.get('pushApi') || CFG.pushApi || '').trim();
+const pushIsSrv = () => typeof isSrv === 'function' && isSrv();
+const pushApi = () => pushIsSrv() ? CFG.gsApi : (typeof isM365 === 'function' && isM365()) ? '' : String(setting('pushApi', '') || LS.get('pushApi') || CFG.pushApi || '').trim();
 const pushOn = () => LS.get('pushOn') === '1';
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 async function pushCall(body, timeoutMs = 60000) {
   const url = pushApi();
-  if (pushIsCf() && typeof isGs === 'function' && isGs()) {
+  if (pushIsSrv()) {
+    // сервер сповіщень вбудований у сервер порталу (Google Apps Script)
     const { action, ...rest } = body;
     return gsPost({ action: 'push', op: action, ...rest }, timeoutMs);
-  }
-  if (pushIsCf()) {
-    // вбудований сервер сповіщень на Cloudflare
-    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs);
-    try {
-      const r = await fetch(url, { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (LS.get('token') || '') }, body: JSON.stringify(body) });
-      return await r.json().catch(() => ({ ok: false, error: 'Сервер повернув помилку ' + r.status }));
-    } finally { clearTimeout(tm); }
   }
   if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) throw new Error('Сервер сповіщень не налаштовано');
   const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs);
@@ -681,7 +675,7 @@ async function pushCfgToSW(clear) {
   try {
     const c = await caches.open('vlnk-push'), key = new URL('push-cfg', location.href).href;
     if (clear) return void await c.delete(key);
-    await c.put(key, new Response(JSON.stringify({ api: pushApi(), token: LS.get('token'), cf: pushIsCf() && !(typeof isGs === 'function' && isGs()), gs: typeof isGs === 'function' && isGs() }), { headers: { 'Content-Type': 'application/json' } }));
+    await c.put(key, new Response(JSON.stringify({ api: pushApi(), token: LS.get('token'), gs: pushIsSrv() }), { headers: { 'Content-Type': 'application/json' } }));
   } catch (e) { console.warn('push cfg', e); }
 }
 async function pushSubscribe() {
@@ -689,7 +683,7 @@ async function pushSubscribe() {
   if (!pushSupported()) throw new Error('Цей браузер не підтримує сповіщення. На iPhone — встановіть портал на головний екран (Поділитися → «На початковий екран») і відкрийте з іконки');
   const info = await pushCall({ action: 'info' });
   if (!info.ok) throw new Error(info.error || 'Сервер сповіщень недоступний');
-  if (!info.key && isLead() && typeof isGs === 'function' && isGs()) {
+  if (!info.key && isLead() && pushIsSrv()) {
     // перший раз: ключі сервера сповіщень створюються автоматично (закритий ключ — лише на сервері)
     const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
     const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);

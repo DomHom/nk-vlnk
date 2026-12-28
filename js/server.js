@@ -1,12 +1,13 @@
-/* Портал ВЛНК — робота з власним сервером на Cloudflare (Workers + D1 + R2).
-   Вхід: працівники — через Google (Gmail), відповідальні від замовника — через Microsoft 365 (@tsoua.com).
-   Також: архів протоколів одним ZIP і перенесення даних з Google-порталу. */
+/* НК ВЛНК — звʼязок із сервером порталу: Google Apps Script на vlnkogts@gmail.com (адреса …/exec — gsApi у config.js).
+   Вхід: працівники — через Google (Gmail) або кодом на пошту, відповідальні від замовника — через Microsoft 365 (@tsoua.com).
+   Також: архів протоколів одним ZIP. */
 'use strict';
 
-const isCf = () => (LS.get('backend') || CFG.backend || 'gas') === 'cf';
-/** «НК ВЛНК»: ті самі дії сервера, але через Google Apps Script (адреса …/exec у config.js — gsApi). */
-const isGs = () => isCf() && !!CFG.gsApi;
+/** Логіка сервера НК ВЛНК (права, файли, пошта, push). У config.js — backend: 'gs' (стара назва 'cf' теж приймається). */
+const isSrv = () => ['gs', 'cf'].includes(LS.get('backend') || CFG.backend || 'gas');
+const isGs = () => isSrv() && !!CFG.gsApi;
 async function gsPost(body, timeoutMs = 120000) {
+  if (!CFG.gsApi) return { ok: false, error: 'Не вказано адресу сервера (gsApi у config.js)' };
   const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs);
   try {
     // text/plain — «простий» запит без попередньої перевірки CORS (так Apps Script приймає запити з github.io)
@@ -14,43 +15,43 @@ async function gsPost(body, timeoutMs = 120000) {
     return await r.json().catch(() => ({ ok: false, error: 'Сервер повернув помилку ' + r.status }));
   } finally { clearTimeout(tm); }
 }
-const cfBase = () => location.origin + location.pathname.replace(/[^/]*$/, '');
-const cfUrl = p => cfBase() + p;
-const cfRand = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+/** Адреса порталу (для повернення після входу Google / Microsoft). */
+const appBase = () => location.origin + location.pathname.replace(/[^/]*$/, '');
+const rand64 = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
 
-/** Налаштування входу з сервера (Client ID Google і Microsoft задаються в Cloudflare). */
-async function cfConfig(force) {
+/** Налаштування входу з сервера (Client ID Google і Microsoft, вхід кодом). */
+async function srvConfig(force) {
   const c = LS.json('cfCfg');
   if (c && !force && navigator.onLine === false) return c;
   try {
-    const j = isGs() ? await gsPost({ action: 'config' }, 30000) : await (await fetch(cfUrl('api/config'), { cache: 'no-store' })).json();
+    const j = await gsPost({ action: 'config' }, 30000);
     if (j.ok) { LS.set('cfCfg', JSON.stringify(j)); return j; }
   } catch (e) { /* офлайн — беремо збережене */ }
   return c || {};
 }
 
 // ───────── вхід ─────────
-async function cfGoogleLogin() {
-  const c = await cfConfig(true);
+async function googleLogin() {
+  const c = await srvConfig(true);
   if (!c.googleClientId) throw new Error('Вхід через Google ще не налаштовано на сервері (GOOGLE_CLIENT_ID)');
-  const st = { prov: 'google', state: cfRand(16), nonce: cfRand(16), hash: location.hash || '', at: Date.now() };
+  const st = { prov: 'google', state: rand64(16), nonce: rand64(16), hash: location.hash || '', at: Date.now() };
   LS.set('cfAuth', JSON.stringify(st));
-  const q = new URLSearchParams({ client_id: c.googleClientId, redirect_uri: cfBase(), response_type: 'id_token', scope: 'openid email profile', nonce: st.nonce, state: st.state, prompt: 'select_account' });
+  const q = new URLSearchParams({ client_id: c.googleClientId, redirect_uri: appBase(), response_type: 'id_token', scope: 'openid email profile', nonce: st.nonce, state: st.state, prompt: 'select_account' });
   location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
 }
-const cfMsBase = c => 'https://login.microsoftonline.com/' + encodeURIComponent(c.msTenant) + '/oauth2/v2.0';
-async function cfMsLogin() {
-  const c = await cfConfig(true);
+const msBase = c => 'https://login.microsoftonline.com/' + encodeURIComponent(c.msTenant) + '/oauth2/v2.0';
+async function msLogin() {
+  const c = await srvConfig(true);
   if (!c.msTenant || !c.msClientId) throw new Error('Вхід через Microsoft ще не налаштовано на сервері');
-  const v = cfRand(48);
+  const v = rand64(48);
   const ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
-  const st = { prov: 'microsoft', state: cfRand(16), nonce: cfRand(16), v, hash: location.hash || '', at: Date.now() };
+  const st = { prov: 'microsoft', state: rand64(16), nonce: rand64(16), v, hash: location.hash || '', at: Date.now() };
   LS.set('cfAuth', JSON.stringify(st));
-  const q = new URLSearchParams({ client_id: c.msClientId, response_type: 'code', redirect_uri: cfBase(), response_mode: 'query', scope: isGs() ? 'openid profile email User.Read' : 'openid profile email', state: st.state, nonce: st.nonce, code_challenge: ch, code_challenge_method: 'S256', prompt: 'select_account' });
-  location.assign(cfMsBase(c) + '/authorize?' + q);
+  const q = new URLSearchParams({ client_id: c.msClientId, response_type: 'code', redirect_uri: appBase(), response_mode: 'query', scope: 'openid profile email User.Read', state: st.state, nonce: st.nonce, code_challenge: ch, code_challenge_method: 'S256', prompt: 'select_account' });
+  location.assign(msBase(c) + '/authorize?' + q);
 }
 /** Повернення зі сторінки входу Google / Microsoft. Повертає дані для doLogin або null. */
-async function cfHandleRedirect() {
+async function loginRedirect() {
   const hq = new URLSearchParams(location.hash.replace(/^#/, ''));
   const qq = new URLSearchParams(location.search);
   const isG = hq.has('id_token') || (hq.has('error') && hq.has('state'));
@@ -63,18 +64,18 @@ async function cfHandleRedirect() {
   if (p.get('error')) throw new Error(p.get('error_description') || (p.get('error') === 'access_denied' ? 'вхід скасовано' : p.get('error')));
   if (!st.state || p.get('state') !== st.state || Date.now() - st.at > 15 * 60e3) throw new Error('вхід не підтверджено (застарілий запит) — спробуйте ще раз');
   if (isG) return { provider: 'google', idToken: p.get('id_token'), nonce: st.nonce };
-  const c = await cfConfig();
-  const r = await fetch(cfMsBase(c) + '/token', {
+  const c = await srvConfig();
+  const r = await fetch(msBase(c) + '/token', {
     method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: c.msClientId, grant_type: 'authorization_code', code: p.get('code'), redirect_uri: cfBase(), code_verifier: st.v, scope: isGs() ? 'openid profile email User.Read' : 'openid profile email' })
+    body: new URLSearchParams({ client_id: c.msClientId, grant_type: 'authorization_code', code: p.get('code'), redirect_uri: appBase(), code_verifier: st.v, scope: 'openid profile email User.Read' })
   });
   const j = await r.json().catch(() => ({}));
-  if (isGs() && j.access_token) return { provider: 'microsoft', accessToken: j.access_token, nonce: st.nonce };
+  if (j.access_token) return { provider: 'microsoft', accessToken: j.access_token, nonce: st.nonce };
   if (!j.id_token) throw new Error(j.error_description ? String(j.error_description).split('\r')[0] : 'Microsoft не підтвердив вхід');
   return { provider: 'microsoft', idToken: j.id_token, nonce: st.nonce };
 }
 
-function cfShowLogin(reauth) {
+function srvShowLogin(reauth) {
   const L = $('#login');
   L.innerHTML = `<div class="login">
     <img class="login-logo" src="icons/logo.png" alt="НК ВЛНК">
@@ -95,9 +96,9 @@ function cfShowLogin(reauth) {
     <p class="mute small">Увійти можуть лише люди, чию адресу керівник вказав у картці на порталі. Версія ${VER} · працює без інтернету після першого входу</p>
   </div>`;
   const go = fn => () => { if (!navigator.onLine) return toast('Для входу потрібен інтернет'); fn().catch(e => toast(e.message)); };
-  $('#glogin').onclick = go(cfGoogleLogin);
-  $('#mslogin').onclick = go(cfMsLogin);
-  if (isGs()) cfConfig().then(c => {
+  $('#glogin').onclick = go(googleLogin);
+  $('#mslogin').onclick = go(msLogin);
+  srvConfig().then(c => {
     if (!c.msClientId) { const b = $('#msbox'); if (b) b.hidden = true; }
     if (c.codeLogin) { const b = $('#codebox'); if (b) b.hidden = false; }
   });
@@ -114,48 +115,26 @@ function cfShowLogin(reauth) {
 }
 
 // ───────── запити до сервера ─────────
-async function cfPost(body, timeoutMs = 90000) {
-  if (isGs()) return gsPost(body, Math.max(timeoutMs, 120000));
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs);
-  try {
-    const r = await fetch(cfUrl('api'), { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, token: LS.get('token') }) });
-    const j = await r.json().catch(() => ({ ok: false, error: 'Сервер повернув помилку ' + r.status }));
-    return j;
-  } finally { clearTimeout(tm); }
-}
-const CF_UP = ['upload', 'uploadproto', 'uploaddoc', 'uploadcert', 'uploadcalib', 'uploadpass', 'uploadeqphoto'];
-async function cfPut(params, bytes, mime) {
-  if (isGs()) return gsPost({ ...params, mime: mime || params.mime || '', data: bytesToB64(bytes) }, 300000);
-  const r = await fetch(cfUrl('api/upload?' + new URLSearchParams(params)), { method: 'PUT', headers: { Authorization: 'Bearer ' + (LS.get('token') || ''), 'Content-Type': mime || 'application/octet-stream' }, body: bytes });
-  return r.json().catch(() => ({ ok: false, error: 'Сервер повернув помилку ' + r.status }));
-}
-/** Файл із сервера як {name, mime, data(base64), fileId}. */
-async function cfGetFile(t, id, slot, ver) {
-  if (isGs()) {
-    const j = await gsPost({ action: 'getfile', table: t, id, slot: slot || 'file', ...(ver ? { ver } : {}) }, 300000);
-    if (!j.ok) return j;
-    return { ok: true, bytes: b64ToBytes(j.data).buffer, data: j.data, name: j.name || 'Файл', mime: j.mime || 'application/octet-stream', fileId: j.fileId || '' };
-  }
-  const q = new URLSearchParams({ t, id, slot: slot || 'file', ...(ver ? { ver } : {}) });
-  const r = await fetch(cfUrl('api/file?' + q), { headers: { Authorization: 'Bearer ' + (LS.get('token') || '') }, cache: 'no-store' });
-  if (!r.ok || /json/.test(r.headers.get('Content-Type') || '')) {
-    const j = await r.json().catch(() => ({}));
-    return { ok: false, error: j.error || 'Файл не завантажився (' + r.status + ')' };
-  }
-  const buf = await r.arrayBuffer();
-  return { ok: true, bytes: buf, data: bytesToB64(buf), name: decodeURIComponent(r.headers.get('X-File-Name') || 'Файл'), mime: r.headers.get('Content-Type') || 'application/octet-stream', fileId: decodeURIComponent(r.headers.get('X-File-Id') || '') };
+const srvPost = (body, timeoutMs = 90000) => gsPost(body, Math.max(timeoutMs, 120000));
+const SRV_UP = ['upload', 'uploadproto', 'uploaddoc', 'uploadcert', 'uploadcalib', 'uploadpass', 'uploadeqphoto'];
+const srvPut = (params, bytes, mime) => gsPost({ ...params, mime: mime || params.mime || '', data: bytesToB64(bytes) }, 300000);
+/** Файл із сервера як {name, mime, data(base64), bytes, fileId}. */
+async function srvGetFile(t, id, slot, ver) {
+  const j = await gsPost({ action: 'getfile', table: t, id, slot: slot || 'file', ...(ver ? { ver } : {}) }, 300000);
+  if (!j.ok) return j;
+  return { ok: true, bytes: b64ToBytes(j.data).buffer, data: j.data, name: j.name || 'Файл', mime: j.mime || 'application/octet-stream', fileId: j.fileId || '' };
 }
 
-/** Ті самі дії, що в Apps Script. Синхронізація читається сторінками; файли йдуть окремо як байти. */
-async function cfApi(body, timeoutMs) {
+/** Усі дії сервера. Синхронізація читається сторінками. */
+async function srvApi(body, timeoutMs) {
   const a = body.action;
   try {
     if (a === 'sync') {
-      let res = await cfPost(body, timeoutMs);
+      let res = await srvPost(body, timeoutMs);
       if (!res.ok) return res;
       const out = { ...res, data: res.data || {} };
       for (let i = 0; res.more && i < 200; i++) {
-        res = await cfPost({ action: 'sync', since: res.serverTime, changes: [] }, timeoutMs);
+        res = await srvPost({ action: 'sync', since: res.serverTime, changes: [] }, timeoutMs);
         if (!res.ok) return res;
         Object.entries(res.data || {}).forEach(([t, rows]) => { out.data[t] = (out.data[t] || []).concat(rows); });
         out.serverTime = res.serverTime;
@@ -163,14 +142,14 @@ async function cfApi(body, timeoutMs) {
       out.more = false;
       return out;
     }
-    if (CF_UP.includes(a)) {
+    if (SRV_UP.includes(a)) {
       const bytes = b64ToBytes(body.data || '');
-      return await cfPut({ action: a, id: a === 'upload' ? body.taskId : body.id, ...(a === 'upload' ? { taskId: body.taskId } : {}), name: body.name || '', mime: body.mime || '', ...(body.by ? { by: body.by } : {}) }, bytes, body.mime);
+      return await srvPut({ action: a, id: a === 'upload' ? body.taskId : body.id, ...(a === 'upload' ? { taskId: body.taskId } : {}), name: body.name || '', mime: body.mime || '', ...(body.by ? { by: body.by } : {}) }, bytes, body.mime);
     }
-    if (a === 'getfile') { const f = await cfGetFile(body.table, body.id, body.slot, body.ver); delete f.bytes; return f; }
-    if (a === 'getorder') { const f = await cfGetFile('Завдання', body.taskId, 'order'); delete f.bytes; return f; }
+    if (a === 'getfile') { const f = await srvGetFile(body.table, body.id, body.slot, body.ver); delete f.bytes; return f; }
+    if (a === 'getorder') { const f = await srvGetFile('Завдання', body.taskId, 'order'); delete f.bytes; return f; }
     if ((a === 'genobjdocs' || a === 'genpmm' || a === 'genmat') && typeof genLocal === 'function') return await genLocal(a, body); // формування документів у браузері за шаблонами
-    return await cfPost(body, timeoutMs);
+    return await srvPost(body, timeoutMs);
   } catch (e) {
     return { ok: false, error: e.name === 'AbortError' ? 'Час очікування вичерпано' : String(e.message || e) };
   }
@@ -238,7 +217,7 @@ FORMS.archive = async d => {
     if (!ver && String(p.file || '').startsWith('data:')) return { name: p.fileName, data: b64ToBytes(p.file.split(',')[1]) };
     const hit = !ver && p.fileId ? await IDB.get('files', p.fileId) : null;
     if (hit) return { name: hit.name, data: b64ToBytes(hit.data) };
-    if (isCf() && MODE === 'live') { const f = await cfGetFile('Протоколи', p.id, 'file', ver); if (!f.ok) throw new Error(f.error); return { name: f.name, data: new Uint8Array(f.bytes) }; }
+    if (isSrv() && MODE === 'live') { const f = await srvGetFile('Протоколи', p.id, 'file', ver); if (!f.ok) throw new Error(f.error); return { name: f.name, data: new Uint8Array(f.bytes) }; }
     const res = await api({ action: 'getfile', table: 'Протоколи', id: p.id, ...(ver ? { ver } : {}) }, 120000);
     if (!res.ok) throw new Error(res.error);
     return { name: res.name, data: b64ToBytes(res.data) };
@@ -272,97 +251,3 @@ FORMS.archive = async d => {
   log(`Готово: файлів ${n}${bad ? ', не вдалося ' + bad : ''}, розмір ${(blob.size / 1048576).toFixed(1)} МБ.`);
   toast('Архів сформовано: ' + n + ' файлів');
 };
-
-// ───────── сторінка «Cloudflare»: стан і перенесення з Google-порталу ─────────
-ROUTES.cf = () => {
-  if (!isLead() || (typeof isGs === 'function' && isGs())) return denied(); // у НК ВЛНК сторінки Cloudflare немає
-  const c = LS.json('cfCfg') || {};
-  let h = card('Сервер', kv([
-    ['Портал працює з', isCf() ? 'власним сервером Cloudflare' : 'Google (Apps Script)'],
-    ['Версія сервера', esc(DB.apiVer || c.apiVer || '—')],
-    ['Вхід через Google', c.googleClientId ? '<span class="ok">налаштовано</span>' : '<span class="warn">не налаштовано (GOOGLE_CLIENT_ID)</span>'],
-    ['Вхід через Microsoft', c.msClientId ? '<span class="ok">налаштовано</span>' : '<span class="warn">не налаштовано</span>'],
-    ['Адреса повернення після входу', `<code class="small">${esc(cfBase())}</code>`]
-  ]) + `<p class="small mute">Адресу повернення треба додати в Google Cloud Console (Authorized redirect URIs і JavaScript origins) і в реєстрацію застосунку Microsoft (платформа «Single-page application»).</p>`);
-  const gasOk = !!LS.get('gasToken');
-  h += card('Перенесення даних з Google-порталу', `
-    <p class="small">${gasOk ? '<span class="ok">Вхід у Google-портал виконано</span> — можна переносити.' : 'Щоб перенести дані, увійдіть у старий Google-портал (код прийде на вашу пошту).'}</p>
-    ${gasOk ? '' : `<div class="row gap wrap"><input id="gasemail" type="email" placeholder="ваша адреса для Google-порталу" value="${esc(LS.get('gasEmail') || '')}">
-      <button type="button" class="btn small" data-act="cfgascode">Отримати код</button></div>
-      <div class="row gap wrap"><input id="gascode" inputmode="numeric" maxlength="6" placeholder="код з листа"><button type="button" class="btn small primary" data-act="cfgaslogin">Увійти</button></div>`}
-    <button type="button" class="btn small primary" data-act="cfmigrate"${gasOk ? '' : ' disabled'}>Перенести дані й файли</button>
-    <pre class="small" id="cflog" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre>
-    <p class="small mute">Можна запускати повторно: рядки перезаписуються, уже перенесені файли пропускаються. Google-портал при цьому продовжує працювати й лишається резервною копією.</p>`);
-  return page('Сервер Cloudflare', h, '#/settings');
-};
-const gasApiUrl = () => CFG.gasApi || 'https://script.google.com/macros/s/AKfycbxpxED3ug2dEPem9MX7MFOXPEuzdrPHo6zrbPWBVxp3n8zi0cjTatIWrveInoc9TctX/exec';
-async function cfGas(body, timeoutMs = 120000) {
-  const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeoutMs);
-  try {
-    const r = await fetch(gasApiUrl(), { method: 'POST', redirect: 'follow', signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, token: LS.get('gasToken') || '' }) });
-    return await r.json();
-  } finally { clearTimeout(tm); }
-}
-ACTS.cfgascode = async () => {
-  const email = String(($('#gasemail') || {}).value || '').trim().toLowerCase();
-  if (!/@/.test(email)) return toast('Вкажіть адресу');
-  LS.set('gasEmail', email);
-  const r = await cfGas({ action: 'requestcode', email }).catch(e => ({ ok: false, error: e.message }));
-  toast(r.ok ? (r.msg || 'Код надіслано на пошту') : 'Не вдалося: ' + r.error);
-};
-ACTS.cfgaslogin = async () => {
-  const email = LS.get('gasEmail') || '', code = String(($('#gascode') || {}).value || '').replace(/\D/g, '');
-  if (code.length !== 6) return toast('Введіть 6-значний код');
-  // старий сервер може приймати код як «verifycode» (новіші версії) або як «login» (старіші)
-  LS.set('gasToken', null);
-  let r = await cfGas({ action: 'verifycode', email, code }).catch(e => ({ ok: false, error: e.message }));
-  if (!r.ok && /Невідома дія|Unknown|^AUTH$/i.test(String(r.error || ''))) r = await cfGas({ action: 'login', email, code }).catch(e => ({ ok: false, error: e.message }));
-  if (!r.ok || !r.token) return toast('Не вдалося: ' + (r.error || 'сервер не видав сесію'));
-  LS.set('gasToken', r.token); toast('Вхід у Google-портал виконано'); render();
-};
-ACTS.cfmigrate = async () => {
-  const el = $('#cflog'); const log = t => { if (el) { el.textContent += t + '\n'; el.scrollTop = el.scrollHeight; } };
-  if (!await ask('Перенести всі дані й файли з Google-порталу на сервер Cloudflare? Це може тривати довго; не закривайте сторінку.', 'Перенести')) return;
-  try { await cfMigrate(log); await IDB.putMany('meta', [['since', 0]]); sync(true); }
-  catch (e) { log('Помилка: ' + e.message); toast(e.message); }
-};
-async function cfMigrate(log) {
-  log('Читаю всі дані з Google-порталу…');
-  const res = await cfGas({ action: 'sync', since: 0, changes: [] }, 300000);
-  if (!res.ok) { if (res.error === 'AUTH') { LS.set('gasToken', null); render(); } throw new Error(res.error === 'AUTH' ? 'Сесія Google-порталу завершилась — увійдіть знову' : res.error); }
-  const src = res.data || {};
-  const rows = [];
-  Object.keys(src).forEach(t => src[t].forEach(r => rows.push({ t, r })));
-  log('Рядків: ' + rows.length);
-  for (let i = 0; i < rows.length; i += 300) {
-    const r = await cfPost({ action: 'import', rows: rows.slice(i, i + 300) }, 120000);
-    if (!r.ok) throw new Error(r.error);
-    log(`Перенесено рядків: ${Math.min(rows.length, i + 300)} з ${rows.length}${r.bad ? ' (пропущено ' + r.bad + ')' : ''}`);
-  }
-  const done = new Set(LS.json('cfMigFiles') || []);
-  const mark = k => { done.add(k); LS.set('cfMigFiles', JSON.stringify([...done])); };
-  const jobs = [];
-  (src['Завдання'] || []).forEach(r => { if (r.orderFileId && !truthy(r.deleted)) jobs.push({ t: 'Завдання', r, slot: 'order', fid: r.orderFileId, name: r.orderFileName }); });
-  (src['Переміщення'] || []).forEach(r => { if (r.actFileId && !truthy(r.deleted)) jobs.push({ t: 'Переміщення', r, slot: 'act', fid: r.actFileId, name: r.actFileName }); });
-  ['Протоколи', 'Документи', 'Сертифікати', 'Обладнання', 'ФотоОбладнання'].forEach(t => (src[t] || []).forEach(r => {
-    if (truthy(r.deleted)) return;
-    if (r.fileId) jobs.push({ t, r, slot: 'file', fid: r.fileId, name: r.fileName });
-    if (t === 'Обладнання' && r.passFileId) jobs.push({ t, r, slot: 'pass', fid: r.passFileId, name: r.passFileName });
-    if (t === 'Протоколи') arr(r.versions).forEach(v => { if (v.fileId) jobs.push({ t, r, slot: 'file', ver: v.v, fid: v.fileId, name: v.fileName }); });
-  }));
-  const todo = jobs.filter(j => !done.has(j.fid));
-  log(`Файлів: ${jobs.length}, ще не перенесено: ${todo.length}`);
-  let n = 0, bad = 0;
-  for (const j of todo) {
-    try {
-      const g = j.slot === 'order' ? await cfGas({ action: 'getorder', taskId: j.r.id })
-        : await cfGas({ action: 'getfile', table: j.t, id: j.r.id, ...(j.slot !== 'file' ? { slot: j.slot } : {}), ...(j.ver ? { ver: j.ver } : {}) });
-      if (!g.ok) throw new Error(g.error);
-      const up = await cfPut({ action: 'importfile', t: j.t, id: j.r.id, slot: j.slot, name: j.name || g.name || '', mime: g.mime || '', src: String(j.fid), ...(j.ver ? { ver: j.ver } : {}) }, b64ToBytes(g.data), g.mime);
-      if (!up.ok) throw new Error(up.error);
-      mark(j.fid); n++;
-      if (n % 5 === 0) log(`Перенесено файлів: ${n} з ${todo.length}`);
-    } catch (e) { bad++; log(`Файл не перенесено (${j.t}, ${j.name || j.r.id}): ${e.message}`); }
-  }
-  log(`Готово. Рядків: ${rows.length}, файлів: ${n}${bad ? ', з помилками: ' + bad + ' (натисніть «Перенести» ще раз)' : ''}.`);
-}
