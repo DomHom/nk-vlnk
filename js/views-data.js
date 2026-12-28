@@ -12,14 +12,16 @@ function tripTasks(t) {
 /** № наказу виїзду: з будь-якого завдання бригади за місяць. */
 function tripOrderNo(t) { const x = tripTasks(t).find(y => String(y.orderNo || '').trim()); return x ? String(x.orderNo).trim() : ''; }
 /** Завдання, до якого фактично прикріплено файл наказу цього виїзду. */
-function orderTask(t) { return t.orderFile || DB.upTasks.has(t.id) ? t : tripTasks(t).find(x => x.orderFile || DB.upTasks.has(x.id)) || t; }
+/** Наказ є на сервері або на телефоні (на сервері Google Apps Script — лише orderFileId, без посилання). */
+const hasOrder = t => !!(t && (t.orderFile || t.orderFileId));
+function orderTask(t) { return hasOrder(t) || DB.upTasks.has(t.id) ? t : tripTasks(t).find(x => hasOrder(x) || DB.upTasks.has(x.id)) || t; }
 function orderBlock(t0, compact) {
   const t = orderTask(t0);
   const pend = DB.upTasks.has(t.id);
-  const has = !!t.orderFile;
+  const has = hasOrder(t);
   let h = '';
   if (has) {
-    const saved = String(t.orderFile).startsWith('data:') || DB.cachedFiles.has(t.orderFileId);
+    const saved = String(t.orderFile || '').startsWith('data:') || DB.cachedFiles.has(t.orderFileId);
     h += `<span class="small ordername">📄 ${esc(t.orderFileName || 'Наказ')}${saved ? ' <span class="ok" title="Збережено на телефоні">✓ офлайн</span>' : ''}</span>`;
     if (!isVisitor()) {
       h += `<button type="button" class="btn small primary" data-act="orderdl" data-id="${esc(t.id)}">⬇ Завантажити</button>`;

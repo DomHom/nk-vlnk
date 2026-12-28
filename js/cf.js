@@ -165,7 +165,7 @@ async function cfApi(body, timeoutMs) {
     }
     if (CF_UP.includes(a)) {
       const bytes = b64ToBytes(body.data || '');
-      return await cfPut({ action: a, id: a === 'upload' ? body.taskId : body.id, name: body.name || '', mime: body.mime || '', ...(body.by ? { by: body.by } : {}) }, bytes, body.mime);
+      return await cfPut({ action: a, id: a === 'upload' ? body.taskId : body.id, ...(a === 'upload' ? { taskId: body.taskId } : {}), name: body.name || '', mime: body.mime || '', ...(body.by ? { by: body.by } : {}) }, bytes, body.mime);
     }
     if (a === 'getfile') { const f = await cfGetFile(body.table, body.id, body.slot, body.ver); delete f.bytes; return f; }
     if (a === 'getorder') { const f = await cfGetFile('Завдання', body.taskId, 'order'); delete f.bytes; return f; }

@@ -65,10 +65,10 @@ function tasksByStatus(view, inB) {
 
 /** Наказ у заголовку картки бригади: № наказу + завантажити / на пошту (один на місяць). */
 function hdrOrder(tasks) {
-  const src = tasks.find(t => t.orderFile || DB.upTasks.has(t.id));
+  const src = tasks.find(t => hasOrder(t) || DB.upTasks.has(t.id));
   const no = tripOrderNo(tasks[0]);
   let b = `<span class="small"><b>Наказ${no ? ' № ' + esc(no) : ''}</b></span>`;
-  if (src && src.orderFile && !isVisitor()) {
+  if (src && hasOrder(src) && !isVisitor()) {
     b += `<button type="button" class="btn small primary" data-act="orderdl" data-id="${esc(src.id)}">⬇ Завантажити</button>`;
     b += DB.mailQ.has(src.id) ? badge('✉ у черзі', 'warn') : `<button type="button" class="btn small ghost" data-act="ordermail" data-id="${esc(src.id)}">✉ На пошту</button>`;
   } else if (src && DB.upTasks.has(src.id)) b += badge('⏳ очікує відправки', 'warn');
