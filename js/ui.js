@@ -579,7 +579,8 @@ async function start() {
   const seen = LS.get('seenVer');
   if (seen && cmpVer(seen, VER) < 0) UI.whatsNew = Object.keys(CHANGES).filter(v => cmpVer(v, seen) > 0 && cmpVer(v, VER) <= 0).sort((a, b) => cmpVer(b, a));
   if (!seen || UI.whatsNew && !UI.whatsNew.length) LS.set('seenVer', VER);
-  if (await autoStartTasks()) toast('Заплановані завдання нового місяця переведено в роботу');
+  // наживо — лише після синхронізації (див. sync): інакше застаріла копія завдань з пристрою перезаписує новіші дані на сервері
+  if (MODE === 'demo' && await autoStartTasks()) toast('Заплановані завдання нового місяця переведено в роботу');
   render();
   if (MODE === 'live') {
     sync();
