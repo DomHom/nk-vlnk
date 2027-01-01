@@ -27,9 +27,9 @@ const TPL_STD = [
   { code: 'pmm_sheet', group: 'Списання ПММ', title: 'Відомість використання ПММ електростанції', ext: 'xlsx',
     fields: 'year, docNo, docDateWords, genName, invNo (SAP), serialNo (зав. №, у стандартній відомості не виводиться), norm, normOrderNo, normOrderDate (наказ про норму витрат з картки електростанції), orderNo, orderDate, fuel (ДП / А-95), fuelFull (дизельне паливо / бензин А-95), hoursTotal, start, used, refuel, end, customerResp (відповідальний від замовника), mvo, leader; списки ref (заправка): n, date, liters, oil, person; use (витрати): n, date, place, hours, liters, oil, person' },
   { code: 'shift_sz', group: 'СЗ і відомість на проживання', title: 'Службова записка на пересувний характер робіт', ext: 'xlsx',
-    fields: 'chiefTo, chiefName, memoNo, memoDate, orderNo, orderDate, requestText, objectsText, from, to, weekends, carText, base, distText, travelText, contacts, leader; список w: n, tabNo, pib, posada, from, to' },
+    fields: 'chiefTo (кому, давальний відмінок), objectsText, fromLong, toLong («01 грудня 2026 року»), from, to, weekends, car, baseFull, distText (від бази), distObjText (до обʼєкта), travelText — для першого обʼєкта вахти, contacts (відповідальні за ОП і табель), agreeBuh, agreeEcon (погодження), leader, memoNo, memoDate, orderNo, orderDate; список w: n, tabNo, pib, posada, from, to' },
   { code: 'shift_lodg', group: 'СЗ і відомість на проживання', title: 'Відомість на проживання', ext: 'xlsx',
-    fields: 'chiefName, orderNo, orderDate, memoNo, memoDate, requestText2, objectsText, from, to, nights, nightsWord, price, total, leader; список w: n, pib, posada, tabNo, period, nights, price, sum' },
+    fields: 'orderNo, orderDate, memoNo, memoDate, objectsText, from, to, nights, nightsWord, price, total, leader (склав), agreeBuh (перевірив); список w: n, pib, posada, tabNo, period, nights, price, sum' },
   { code: 'mat_film', group: 'Списання матеріалів', title: 'Вимога на рентгенплівку', ext: 'docx',
     fields: 'docDateWords, recipient, recipientPos, recipientName, recipientGen, objectName, film, icpToro' },
   { code: 'mat_chem', group: 'Списання матеріалів', title: 'Вимога на реактиви (проявник, фіксаж)', ext: 'docx',
@@ -110,7 +110,10 @@ function xlInsertRows(ws, at, count, styleRow) {
   const merges = (ws.model.merges || []).slice();
   const below = merges.filter(r => { const m = r.match(/^[A-Z]+(\d+):[A-Z]+(\d+)$/); return m && +m[1] >= at; });
   below.forEach(r => { try { ws.unMergeCells(r); } catch (e) { /* немає */ } });
+  // висота й прихованість рядків нижче — ExcelJS при вставці їх не зсуває
+  const props = []; for (let k = at; k <= ws.rowCount; k++) { const rw = ws.getRow(k); props.push([k, rw.height, rw.hidden]); }
   ws.spliceRows(at, 0, ...Array.from({ length: count }, () => []));
+  props.slice().reverse().forEach(([k, h, hid]) => { const rw = ws.getRow(k + count); rw.height = h; rw.hidden = !!hid; });
   const src = ws.getRow(styleRow);
   for (let i = 0; i < count; i++) {
     const row = ws.getRow(at + i); row.height = src.height;
@@ -126,6 +129,7 @@ async function fillXlsx(buf, data) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
   for (const ws of wb.worksheets) {
+    let added = 0; // скільки рядків вставлено — на стільки подовжується область друку
     // 1) рядки-списки: рядок з {{#список.поле}} повторюється; порожні рядки під ним використовуються, бракує — вставляються
     for (let r = 1; r <= ws.rowCount; r++) {
       const row = ws.getRow(r), cells = [];
@@ -142,7 +146,7 @@ async function fillXlsx(buf, data) {
         if (cols.some(c => { const v = rr.getCell(c).value; return v !== null && v !== undefined && v !== ''; })) break;
         free++;
       }
-      if (n - 1 > free) xlInsertRows(ws, r + 1 + free, n - 1 - free, r);
+      if (n - 1 > free) { xlInsertRows(ws, r + 1 + free, n - 1 - free, r); added += n - 1 - free; }
       for (let i = 0; i < n; i++) {
         const tr = ws.getRow(r + i);
         tr.hidden = false; // рядок-зразок у шаблоні міг бути прихований — рядки з даними завжди видимі
@@ -166,7 +170,11 @@ async function fillXlsx(buf, data) {
       c.value = one !== undefined ? one : phText(v, data, null);
     }));
     // відомі вади ExcelJS: область друку з відносними адресами і outlinePr
-    if (ws.pageSetup && ws.pageSetup.printArea && !/\$/.test(ws.pageSetup.printArea)) delete ws.pageSetup.printArea;
+    // область друку: ExcelJS читає її без «$» і так само пише — Excel такий запис відкидає; робимо абсолютною й подовжуємо на вставлені рядки
+    if (ws.pageSetup && ws.pageSetup.printArea) {
+      const pa = String(ws.pageSetup.printArea).split('&&')[0].replace(/\$/g, '').match(/^([A-Z]+)(\d+):([A-Z]+)(\d+)$/);
+      if (pa) ws.pageSetup.printArea = `${pa[1]}$${pa[2]}:${pa[3]}$${Number(pa[4]) + added}`; else delete ws.pageSetup.printArea;
+    }
     if (ws.properties) delete ws.properties.outlineProperties;
   }
   wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
@@ -415,29 +423,35 @@ function weekendsText(from, to) {
     const dow = new Date(d + 'T12:00:00').getDay(); if (dow !== 0 && dow !== 6) continue;
     const k = d.slice(0, 7); let x = g.find(y => y.k === k); if (!x) g.push(x = { k, days: [] }); x.days.push(Number(d.slice(8)));
   }
-  return g.length ? g.map(x => x.days.join('; ') + ' ' + UA_MONTHS_GEN[Number(x.k.slice(5)) - 1] + ' ' + x.k.slice(0, 4) + ' року').join(', ') + '.' : 'немає.';
+  return g.length ? g.map(x => x.days.map(n => String(n).padStart(2, '0')).join('; ') + ' ' + UA_MONTHS_GEN[Number(x.k.slice(5)) - 1] + ' ' + x.k.slice(0, 4) + ' року').join(', ') : 'немає';
 }
 async function genShiftLocal(sh) {
   const from = sh.from, to = sh.to, m = from.slice(0, 7), nights = Math.max(1, daysBetween(from, to)), price = num(sh.price);
   const objs = arr(sh.objects), lead = staff().find(p => p.role === 'керівник');
   const uniq = xs => [...new Set(xs.filter(Boolean))];
   const join = xs => uniq(xs).join('; ');
+  // відстані й час у дорозі — лише для одного обʼєкта: першого обʼєкта вахти, для якого вони вказані
+  const o1 = objs.find(o => o.distBase || o.distObj || o.travelTime) || objs[0] || {};
+  const dLong = d => d.slice(8) + ' ' + UA_MONTHS_GEN[Number(d.slice(5, 7)) - 1] + ' ' + d.slice(0, 4) + ' року';
   const base = {
-    chiefTo: setting('chiefTo', 'Андрію ТОРОПОВУ'), chiefName: setting('chiefName', 'Андрій ТОРОПОВ'),
+    chiefTo: setting('chiefTo', 'Олександру НАУМОВУ'), chiefName: setting('chiefName', 'Олександр НАУМОВ'),
+    agreeBuh: setting('agreeBuh', 'Людмила ПОГРЕБНА'), agreeEcon: setting('agreeEcon', 'Тетяна ДУБІНА'),
+    fromLong: dLong(from), toLong: dLong(to), car: sh.car || '____________________', baseFull: setting('baseFull', 'с. Юрівка Фастівський район Київська область'),
+    distObjText: o1.distObj ? o1.distObj + ' км' : '____ км',
     memoNo: sh.memoNo || '7500СЛ-' + from.slice(2, 4) + '-______', memoDate: sh.memoDate ? uaDate(sh.memoDate) : '__.__.____',
     orderNo: sh.orderNo || '________', orderDate: sh.orderDate ? uaDate(sh.orderDate) : '__.__.____',
     requestText: sh.request ? ' згідно заявки на проведення НК № ' + sh.request : '', requestText2: sh.request ? ' Заявка на проведення НК № ' + sh.request + '.' : '',
     objectsText: join(objs.map(o => o.name || o.short)), from: uaDate(from), to: uaDate(to), weekends: weekendsText(from, to),
     carText: sh.car ? 'службовим автомобілем ' + sh.car : '____________________', base: sh.base || 'бази',
-    distText: join(objs.map(o => (o.distBase ? o.distBase + ' км' : '____ км') + (objs.length > 1 ? ' (' + o.short + ')' : ''))),
-    travelText: join(objs.map(o => (o.travelTime || '____') + (objs.length > 1 ? ' (' + o.short + ')' : ''))),
-    contacts: join(objs.map(o => [o.contactPos, o.contact].filter(Boolean).join(' '))) || '____________________',
+    distText: o1.distBase ? o1.distBase + ' км' : '____ км',
+    travelText: o1.travelTime || '____',
+    contacts: uniq(objs.map(o => [o.contactPos, o.contact].filter(Boolean).join(' '))).join(' та ') || '____________________',
     leader: lead ? nameSur(lead.pib) : '', nights, nightsWord: plural(nights, 'доба', 'доби', 'діб'), price
   };
   const tabNo = v => /^\d+$/.test(String(v || '')) ? Number(v) : (v || '');
   const w = arr(sh.workers).map((x, i) => ({
     n: i + 1, tabNo: tabNo(x.tabNo), pib: tabPibUp(x.pib), posada: (x.posada || '') + (x.driver && sh.car ? ', ' + sh.car : ''),
-    from: uaDate(from), to: uaDate(to), period: uaDate(from) + ' – ' + uaDate(to), nights, price, sum: price * nights
+    from: uaDate(from), to: uaDate(to), period: uaDate(from) + '-' + uaDate(to), nights, price, sum: price * nights
   }));
   const tag = `Б${sh.brigade} ${uaDate(from)}-${uaDate(to)}`;
   const files = [];
