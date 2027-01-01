@@ -1238,7 +1238,7 @@ FORMS.shiftdocs = async (d, id) => {
   await applyLocal('ДокументиВахт', res.row);
   for (const t of res.tabNos || []) { const p = get('Персонал', t.id); if (p) await applyLocal('Персонал', { ...p, tabNo: t.tabNo }); }
   delete UI.draft['shiftdocs']; UI.dirty = false;
-  savedMsg('СЗ і відомість сформовано й надіслано на ' + email); go('#/plan');
+  savedMsg(res.local ? genDoneMsg(res) : 'СЗ і відомість сформовано й надіслано на ' + email); go('#/plan');
 };
 ACTS.newshift = d => { UI.tmonth = UI.bmonth || ym(today()); go('#/taskform/new/' + (d.n || '') + (d.kind ? '/' + d.kind : '')); };
 

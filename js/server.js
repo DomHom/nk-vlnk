@@ -148,7 +148,7 @@ async function srvApi(body, timeoutMs) {
     }
     if (a === 'getfile') { const f = await srvGetFile(body.table, body.id, body.slot, body.ver); delete f.bytes; return f; }
     if (a === 'getorder') { const f = await srvGetFile('Завдання', body.taskId, 'order'); delete f.bytes; return f; }
-    if ((a === 'genobjdocs' || a === 'genpmm' || a === 'genmat') && typeof genLocal === 'function') return await genLocal(a, body); // формування документів у браузері за шаблонами
+    if ((a === 'genobjdocs' || a === 'genpmm' || a === 'genmat' || a === 'genshift') && typeof genLocal === 'function') return await genLocal(a, body); // формування документів у браузері за шаблонами
     return await srvPost(body, timeoutMs);
   } catch (e) {
     return { ok: false, error: e.name === 'AbortError' ? 'Час очікування вичерпано' : String(e.message || e) };

@@ -26,6 +26,10 @@ const TPL_STD = [
     fields: 'docNo, docDateWords, genName, invNo (SAP), serialNo (зав. №), objectName, soOrder, soSubOrder, from, to, fuel (ДП / А-95), fuelFull, usedText, usedWords, mvo, leader' },
   { code: 'pmm_sheet', group: 'Списання ПММ', title: 'Відомість використання ПММ електростанції', ext: 'xlsx',
     fields: 'year, docNo, docDateWords, genName, invNo (SAP), serialNo (зав. №, у стандартній відомості не виводиться), norm, normOrderNo, normOrderDate (наказ про норму витрат з картки електростанції), orderNo, orderDate, fuel (ДП / А-95), fuelFull (дизельне паливо / бензин А-95), hoursTotal, start, used, refuel, end, customerResp (відповідальний від замовника), mvo, leader; списки ref (заправка): n, date, liters, oil, person; use (витрати): n, date, place, hours, liters, oil, person' },
+  { code: 'shift_sz', group: 'СЗ і відомість на проживання', title: 'Службова записка на пересувний характер робіт', ext: 'xlsx',
+    fields: 'chiefTo, chiefName, memoNo, memoDate, orderNo, orderDate, requestText, objectsText, from, to, weekends, carText, base, distText, travelText, contacts, leader; список w: n, tabNo, pib, posada, from, to' },
+  { code: 'shift_lodg', group: 'СЗ і відомість на проживання', title: 'Відомість на проживання', ext: 'xlsx',
+    fields: 'chiefName, orderNo, orderDate, memoNo, memoDate, requestText2, objectsText, from, to, nights, nightsWord, price, total, leader; список w: n, pib, posada, tabNo, period, nights, price, sum' },
   { code: 'mat_film', group: 'Списання матеріалів', title: 'Вимога на рентгенплівку', ext: 'docx',
     fields: 'docDateWords, recipient, recipientPos, recipientName, recipientGen, objectName, film, icpToro' },
   { code: 'mat_chem', group: 'Списання матеріалів', title: 'Вимога на реактиви (проявник, фіксаж)', ext: 'docx',
@@ -402,12 +406,59 @@ async function genMatLocal(mat) {
   return { ok: true, row, local: true, ...ml };
 }
 
+// ───────── СЗ на пересувний характер робіт і відомість на проживання ─────────
+const UA_MONTHS_GEN = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+/** Вихідні дні періоду текстом: «5; 6; 12 грудня 2026 року, 2 січня 2027 року.» */
+function weekendsText(from, to) {
+  const g = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const dow = new Date(d + 'T12:00:00').getDay(); if (dow !== 0 && dow !== 6) continue;
+    const k = d.slice(0, 7); let x = g.find(y => y.k === k); if (!x) g.push(x = { k, days: [] }); x.days.push(Number(d.slice(8)));
+  }
+  return g.length ? g.map(x => x.days.join('; ') + ' ' + UA_MONTHS_GEN[Number(x.k.slice(5)) - 1] + ' ' + x.k.slice(0, 4) + ' року').join(', ') + '.' : 'немає.';
+}
+async function genShiftLocal(sh) {
+  const from = sh.from, to = sh.to, m = from.slice(0, 7), nights = Math.max(1, daysBetween(from, to)), price = num(sh.price);
+  const objs = arr(sh.objects), lead = staff().find(p => p.role === 'керівник');
+  const uniq = xs => [...new Set(xs.filter(Boolean))];
+  const join = xs => uniq(xs).join('; ');
+  const base = {
+    chiefTo: setting('chiefTo', 'Андрію ТОРОПОВУ'), chiefName: setting('chiefName', 'Андрій ТОРОПОВ'),
+    memoNo: sh.memoNo || '7500СЛ-' + from.slice(2, 4) + '-______', memoDate: sh.memoDate ? uaDate(sh.memoDate) : '__.__.____',
+    orderNo: sh.orderNo || '________', orderDate: sh.orderDate ? uaDate(sh.orderDate) : '__.__.____',
+    requestText: sh.request ? ' згідно заявки на проведення НК № ' + sh.request : '', requestText2: sh.request ? ' Заявка на проведення НК № ' + sh.request + '.' : '',
+    objectsText: join(objs.map(o => o.name || o.short)), from: uaDate(from), to: uaDate(to), weekends: weekendsText(from, to),
+    carText: sh.car ? 'службовим автомобілем ' + sh.car : '____________________', base: sh.base || 'бази',
+    distText: join(objs.map(o => (o.distBase ? o.distBase + ' км' : '____ км') + (objs.length > 1 ? ' (' + o.short + ')' : ''))),
+    travelText: join(objs.map(o => (o.travelTime || '____') + (objs.length > 1 ? ' (' + o.short + ')' : ''))),
+    contacts: join(objs.map(o => [o.contactPos, o.contact].filter(Boolean).join(' '))) || '____________________',
+    leader: lead ? nameSur(lead.pib) : '', nights, nightsWord: plural(nights, 'доба', 'доби', 'діб'), price
+  };
+  const tabNo = v => /^\d+$/.test(String(v || '')) ? Number(v) : (v || '');
+  const w = arr(sh.workers).map((x, i) => ({
+    n: i + 1, tabNo: tabNo(x.tabNo), pib: tabPibUp(x.pib), posada: (x.posada || '') + (x.driver && sh.car ? ', ' + sh.car : ''),
+    from: uaDate(from), to: uaDate(to), period: uaDate(from) + ' – ' + uaDate(to), nights, price, sum: price * nights
+  }));
+  const tag = `Б${sh.brigade} ${uaDate(from)}-${uaDate(to)}`;
+  const files = [];
+  const mk = async (code, name, data) => { const t = await tplBytes(code); files.push({ name: safeFile(name + ' ' + tag) + '.' + t.ext, bytes: await fillTemplate(t.buf, t.ext, data), mime: mimeOfExt(t.ext) }); };
+  await mk('shift_sz', 'СЗ пересувний', { ...base, w });
+  await mk('shift_lodg', 'Відомість проживання', { ...base, w: w.map(x => ({ ...x, posada: x.posada.replace(/, .*$/, '') })), total: w.reduce((s, x) => s + x.sum, 0) });
+  const saved = await deliverFiles(files, ['СЗ пересувний', m, 'Бригада ' + sh.brigade], 'СЗ і відомість ' + tag, sh.download !== false && !sh.email);
+  const ml = await mailGenerated(saved, sh.email, 'СЗ на пересувний і відомість на проживання — ' + brName(sh.brigade) + ' ' + uaDate(from) + '–' + uaDate(to));
+  const byName = n => (saved.find(f => f.name.startsWith(n)) || {}).url || '';
+  const row = await save('ДокументиВахт', { brigade: sh.brigade, dateFrom: from, dateTo: to, taskIds: JSON.stringify(sh.taskIds || []), workers: JSON.stringify(arr(sh.workers).map(x => x.id)), price, email: sh.email || '',
+    szUrl: byName('СЗ'), vidUrl: byName('Відомість'), files: JSON.stringify(saved), authorId: ME.personId || '', sentAt: Date.now() });
+  return { ok: true, row, local: true, ...ml };
+}
+
 /** Виклик із srvApi: документи формуються в браузері за шаблонами, а сервер лише зберігає файли й надсилає листи. */
 async function genLocal(action, body) {
   try {
     if (action === 'genobjdocs') return await genObjDocsLocal(body.docs);
     if (action === 'genpmm') return await genPmmLocal(body.pmm);
     if (action === 'genmat') return await genMatLocal(body.mat);
+    if (action === 'genshift') return await genShiftLocal(body.shift);
   } catch (e) { return { ok: false, error: String(e.message || e) }; }
   return { ok: false, error: 'Невідома дія' };
 }
