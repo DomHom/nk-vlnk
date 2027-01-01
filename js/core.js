@@ -4,7 +4,7 @@ const APP_NAME = (window.VLNK_CONFIG && window.VLNK_CONFIG.appName) || 'Порт
 if (document.title !== APP_NAME) document.title = APP_NAME;
 'use strict';
 
-const VER = '1.9.102';
+const VER = '1.9.103';
 /** Мінімальна версія серверного коду (Code.gs), з якою працює цей застосунок. */
 const NEED_API = '1.9.0';
 const CORP_RE = /@([a-z0-9-]+\.)*tsoua\.com$/i; // корпоративні адреси

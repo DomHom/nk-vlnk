@@ -530,3 +530,14 @@ table.ypneed tr.rest td, table.ypneed tr.rest th { font-weight: 700; }
 .personphoto { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 10px; }
 .firednote { margin: 8px 0; }
 .btn.danger { color: var(--bad, #b3261e); border-color: currentColor; }
+
+/* Програма розвитку: відмітка виконання */
+.item.dp .dprow { align-items: flex-start; }
+.item.dp .dpbody { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dpchk { font-size: 22px; line-height: 1; min-width: 34px; color: var(--mute); }
+.dpchk.on { color: var(--ok); }
+.item.dpdone { background: var(--ok-bg); }
+.item.dpdone b { text-decoration: none; }
+.item.dpcanc { opacity: .6; }
+.note.ok { background: var(--ok-bg); }
+.item.dp .note { margin: 4px 0 0; }

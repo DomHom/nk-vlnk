@@ -30,7 +30,7 @@ const NAV_GROUP = {
 // ───────── вкладки розділів: кілька маршрутів показано як один екран з вкладками ─────────
 const HUBS = {
   proto: () => [['#/protocols', 'Протоколи'], ['#/protomon', 'Моніторинг по обʼєктах']],
-  plan: () => [['#/plan', 'Календар'], ['#/yearplan', 'План року'], ['#/brigades', 'Склад бригад']],
+  plan: () => [['#/plan', 'Календар'], ['#/yearplan', 'План року'], ['#/devprog', 'Програма розвитку'], ['#/brigades', 'Склад бригад']],
   people: () => [['#/staff', 'Працівники'], ['#/visitors', 'Відповідальні замовника', isLead()], ['#/certs', 'Сертифікати'], ['#/vac', 'Відпустки'], ['#/tabel', isLead() ? 'Табель' : 'Мій табель'], ['#/ppe', 'ЗІЗ'], ['#/idk', 'ІДК'], ['#/fired', 'Звільнені', isLead()], ['#/hiddenstaff', 'Приховані', isLead()]],
   ohs: () => [['#/brief', 'Інструктажі'], ['#/acq', 'Ознайомлення'], ['#/docs', 'Інструкції'], ['#/nd', 'НД'], ['#/ackmatrix', 'Журнал ознайомлення']],
   equip: () => [['#/equip', 'Прилади'], ['#/kit', 'Комплектація авто'], ['#/kitnorm', 'Норми комплектації', isLead()]],
@@ -39,7 +39,7 @@ const HUBS = {
 };
 /** Назва розділу в заголовку екрана (для розділів, зібраних з кількох колишніх екранів). */
 const HUB_TITLE = { people: 'Люди', ohs: 'Охорона праці й документи', equip: 'Обладнання', tech: 'Техніка й матеріали', plan: 'Планування' };
-const HUB_OF = { protocols: 'proto', protomon: 'proto', plan: 'plan', yearplan: 'plan', brigades: 'plan',
+const HUB_OF = { protocols: 'proto', protomon: 'proto', plan: 'plan', yearplan: 'plan', devprog: 'plan', brigades: 'plan',
   staff: 'people', visitors: 'people', hiddenstaff: 'people', fired: 'people', certs: 'people', vac: 'people', tabel: 'people', ppe: 'people', idk: 'people',
   brief: 'ohs', acq: 'ohs', docs: 'ohs', nd: 'ohs', ackmatrix: 'ohs',
   equip: 'equip', kit: 'equip', kitnorm: 'equip', cars: 'tech', fuel: 'tech', norms: 'tech',
@@ -60,7 +60,7 @@ function subTabs(hub) {
 const DLG_ROUTES = ['eqdocmail', 'calibmail', 'resend', 'invite',
   // фаза 3: форми створення й редагування — вікном поверх екрана
   'taskform', 'objform', 'personform', 'certform', 'vacform', 'briefform', 'acqform', 'docform', 'equipform', 'moveform',
-  'fireform', 'carform', 'genform', 'normform', 'ppeissue', 'ppeedit', 'ppenorm', 'ppeitem', 'idkform', 'kitmap', 'tabcell', 'carto', 'carnote', 'ypobj', 'shiftdocs'];
+  'fireform', 'carform', 'genform', 'normform', 'ppeissue', 'ppeedit', 'ppenorm', 'ppeitem', 'idkform', 'kitmap', 'tabcell', 'carto', 'carnote', 'ypobj', 'shiftdocs', 'dpform'];
 const DLG = { el: null, kind: '', hash: '' };
 function closeDlg() {
   if (!DLG.el) return;
