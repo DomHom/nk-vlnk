@@ -10,7 +10,8 @@ function vacLine(v) {
   const pl = v.planFrom ? `${uaDate(v.planFrom)}–${uaDate(v.planTo || v.planFrom)} (${vacLen(v.planFrom, v.planTo || v.planFrom)} дн.)` : '—';
   const fa = v.factFrom ? `${uaDate(v.factFrom)}–${uaDate(v.factTo || v.factFrom)} (${vacLen(v.factFrom, v.factTo || v.factFrom)} дн.)` : '';
   const moved = v.factFrom && v.planFrom && (v.factFrom !== v.planFrom || (v.factTo || '') !== (v.planTo || ''));
-  const body = `<b>Частина ${esc(v.part || '')}</b>${v.kind && v.kind !== 'щорічна основна' ? ' · ' + esc(v.kind) : ''}<br>
+  const mv = vacMoved(v) ? ' ' + badge(vacRange(v)[0] ? 'перенесено' : 'не погоджено — працює', 'warn') : '';
+  const body = `<b>Частина ${esc(v.part || '')}</b>${v.kind && v.kind !== 'щорічна основна' ? ' · ' + esc(v.kind) : ''}${mv}<br>
     <span class="small">План: ${pl}</span>${fa ? `<br><span class="small">Факт: ${fa}${moved ? ' ' + badge('перенесено', 'warn') : ''}</span>` : ''}
     ${v.orderNo ? `<br><span class="small mute">Наказ № ${esc(v.orderNo)}</span>` : ''}${v.note ? `<br><span class="small mute">${esc(v.note)}</span>` : ''}`;
   return isLead() ? `<a class="vacpart" href="#/vacform/${esc(v.id)}">${body}</a>` : `<div class="vacpart">${body}</div>`;
@@ -96,6 +97,8 @@ ROUTES.vacform = (id = 'new', pid) => {
     `<div class="grid3">${fSel('Рік', 'year', vacYears(), d.year)}${fNum('Частина №', 'part', d.part, { min: 1, step: 1 })}${fSel('Вид', 'kind', VAC_KINDS, d.kind)}</div>
      <fieldset class="f"><legend>За графіком (план)</legend><div class="grid2">${fInp('Початок', 'planFrom', d.planFrom, { type: 'date', req: true })}${fInp('Закінчення', 'planTo', d.planTo, { type: 'date', req: true })}</div></fieldset>
      <fieldset class="f"><legend>Фактично</legend><div class="grid2">${fInp('Початок', 'factFrom', d.factFrom, { type: 'date' })}${fInp('Закінчення', 'factTo', d.factTo, { type: 'date' })}</div><small>Заповнюється, коли відпустку надано або перенесено</small></fieldset>
+     ${fChk('Відпустку не погоджено / перенесено на інший термін — у плановий період працівник працює', 'moved', truthy(d.moved))}
+     <p class="small mute">Працівник включається до складу бригади, у СЗ, відомість і табель на плановий період. Якщо нові дати відомі — впишіть їх у «Фактично».</p>
      ${fInp('№ наказу', 'orderNo', d.orderNo)}${fArea('Примітка', 'note', d.note, { rows: 2, ph: 'причина перенесення тощо' })}`;
   return page(src ? 'Частина відпустки' : 'Нова відпустка', form('vac', id, body, src ? { del: { t: 'Відпустки', id, back: '#/vac' } } : {}), '#/vac');
 };
@@ -104,13 +107,14 @@ FORMS.vac = async (d, id) => {
   if (d.planTo < d.planFrom || (d.factFrom && d.factTo && d.factTo < d.factFrom)) return toast('Дата закінчення раніша за початок');
   if (d.factFrom && !d.factTo) d.factTo = d.factFrom;
   const src = id !== 'new' ? get('Відпустки', id) : null;
-  const [a, b] = d.factFrom ? [d.factFrom, d.factTo] : [d.planFrom, d.planTo];
-  const clash = all('Відпустки').find(v => v.id !== id && v.personId === d.personId && (() => { const [x, y] = vacRange(v); return x && x <= b && a <= y; })());
+  d.moved = d.moved ? '1' : '';
+  const [a, b] = vacRange(d); 
+  const clash = a && all('Відпустки').find(v => v.id !== id && v.personId === d.personId && (() => { const [x, y] = vacRange(v); return x && x <= b && a <= y; })());
   if (clash && !await ask('Період перетинається з іншою частиною відпустки цього працівника. Зберегти?')) return;
   const others = vacsOf(d.personId, d.year).filter(v => v.id !== id).reduce((s, v) => s + vacLen(v.planFrom, v.planTo || v.planFrom), 0);
   const total = others + vacLen(d.planFrom, d.planTo);
   if (d.kind.startsWith('щорічна') && total > vacNorm(d.personId) && !await ask(`Заплановано ${total} дн. при нормі ${vacNorm(d.personId)}. Зберегти?`)) return;
-  const busy = all('Звіти').filter(r => r.date >= a && r.date <= b && arr(r.workers).includes(d.personId));
+  const busy = a ? all('Звіти').filter(r => r.date >= a && r.date <= b && arr(r.workers).includes(d.personId)) : [];
   if (busy.length && !await ask(`У цей період працівник є у ${busy.length} щоденних звітах. Зберегти відпустку?`)) return;
   const row = { ...(src || {}), ...d, id: src ? id : undefined };
   if (!src || src.planFrom !== d.planFrom || src.planTo !== d.planTo) row.planChangedAt = Date.now();

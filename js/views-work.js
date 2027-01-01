@@ -438,7 +438,9 @@ ROUTES.brigades = () => {
   if (free.length) h += `<p class="small mute">Не розподілені: ${free.map(p => esc(shortName(p.pib))).join(', ')}</p>`;
   if (lead && Object.keys(used).length) h += `<p class="small"><span class="chiplegend busy">прізвище</span> — уже розподілений до іншої бригади цього місяця</p>`;
   const vac = staff().filter(p => p.role !== 'відвідувач').map(p => ({ p, n: vacDaysIn(p.id, m + '-01', monthEnd(m)).size })).filter(x => x.n);
-  if (vac.length) h += `<div class="note">🌴 Відпустки в ${monthName(m)}: ${vac.map(x => { const r = all('Відпустки').filter(v => v.personId === x.p.id).map(vacRange).filter(([a, b]) => a && a <= monthEnd(m) && b >= m + '-01').map(([a, b]) => uaDate(a).slice(0, 5) + '–' + uaDate(b).slice(0, 5)).join(', '); return esc(shortName(x.p.pib)) + ' ' + r; }).join('; ')}</div>`;
+  if (vac.length) h += `<div class="note">🌴 Відпустки в ${monthName(m)}: ${vac.map(x => { const r = all('Відпустки').filter(v => v.personId === x.p.id).map(v => [v, vacRange(v)]).filter(([, [a, b]]) => a && a <= monthEnd(m) && b >= m + '-01').map(([v, [a, b]]) => uaDate(a).slice(0, 5) + '–' + uaDate(b).slice(0, 5) + (lead ? ` <button type="button" class="btn small ghost" data-act="vacmoved" data-id="${esc(v.id)}" title="Відпустку не погоджено або перенесено — працівник працює">✖ перенесено, працює</button>` : '')).join(', '); return esc(shortName(x.p.pib)) + ' ' + r; }).join('; ')}</div>`;
+  { const mv = all('Відпустки').filter(v => vacMoved(v) && !vacRange(v)[0] && v.planFrom && v.planFrom <= monthEnd(m) && (v.planTo || v.planFrom) >= m + '-01');
+    if (mv.length) h += `<p class="small mute">Відпустку за графіком перенесено, працюють: ${mv.map(v => esc(shortName(personName(v.personId))) + ' (' + uaDate(v.planFrom).slice(0, 5) + '–' + uaDate(v.planTo || v.planFrom).slice(0, 5) + ')' + (lead ? ` <a href="#/vacform/${esc(v.id)}">✏️</a>` : '')).join(', ')}</p>`; }
   if (lead && !all('Бригади').some(b => b.month === m)) h += `<button class="btn ghost wide" data-act="copybrig">Скопіювати склад з ${monthName(addMonths(m, -1))}</button>`;
   for (const n of BRIGADES) {
     const b = brigadeOf(m, n) || {};
@@ -1252,6 +1254,14 @@ function shiftNoOrderAlerts() {
   }
   return out;
 }
+ACTS.vacmoved = async d => {
+  const v = get('Відпустки', d.id); if (!v) return toast('Відпустку не знайдено');
+  const [a, b] = vacRange(v);
+  if (!await ask(`${shortName(personName(v.personId))}: відпустку ${uaDate(a)} – ${uaDate(b)} не погоджено / перенесено на інший термін?\n\nПрацівник буде включений до складу бригади, у СЗ, відомість проживання й табель на цей період. Нові дати відпустки можна буде внести в графіку відпусток.`, 'Так, працює', 'Скасувати')) return;
+  const row = { ...v, moved: '1' }; if (row.factFrom === row.planFrom) { row.factFrom = ''; row.factTo = ''; }
+  row.note = [v.note, 'Не погоджено / перенесено (' + uaDate(today()) + ')'].filter(Boolean).join('; ');
+  await save('Відпустки', row); savedMsg('Відпустку позначено як перенесену — працівник у складі бригади'); render();
+};
 ACTS.newshift = d => { UI.tmonth = UI.bmonth || ym(today()); go('#/taskform/new/' + (d.n || '') + (d.kind ? '/' + d.kind : '')); };
 
 // ═════════ ЩОДЕННІ ЗВІТИ ═════════
