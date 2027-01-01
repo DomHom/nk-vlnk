@@ -444,7 +444,7 @@ async function genShiftLocal(sh) {
   const mk = async (code, name, data) => { const t = await tplBytes(code); files.push({ name: safeFile(name + ' ' + tag) + '.' + t.ext, bytes: await fillTemplate(t.buf, t.ext, data), mime: mimeOfExt(t.ext) }); };
   await mk('shift_sz', 'СЗ пересувний', { ...base, w });
   await mk('shift_lodg', 'Відомість проживання', { ...base, w: w.map(x => ({ ...x, posada: x.posada.replace(/, .*$/, '') })), total: w.reduce((s, x) => s + x.sum, 0) });
-  const saved = await deliverFiles(files, ['СЗ пересувний', m, 'Бригада ' + sh.brigade], 'СЗ і відомість ' + tag, sh.download !== false && !sh.email);
+  const saved = await deliverFiles(files, ['Сформовані документи', m], 'СЗ і відомість ' + tag, sh.download !== false && !sh.email);
   const ml = await mailGenerated(saved, sh.email, 'СЗ на пересувний і відомість на проживання — ' + brName(sh.brigade) + ' ' + uaDate(from) + '–' + uaDate(to));
   const byName = n => (saved.find(f => f.name.startsWith(n)) || {}).url || '';
   const row = await save('ДокументиВахт', { brigade: sh.brigade, dateFrom: from, dateTo: to, taskIds: JSON.stringify(sh.taskIds || []), workers: JSON.stringify(arr(sh.workers).map(x => x.id)), price, email: sh.email || '',
