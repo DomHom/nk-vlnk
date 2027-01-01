@@ -60,7 +60,7 @@ function subTabs(hub) {
 const DLG_ROUTES = ['eqdocmail', 'calibmail', 'resend', 'invite',
   // фаза 3: форми створення й редагування — вікном поверх екрана
   'taskform', 'objform', 'personform', 'certform', 'vacform', 'briefform', 'acqform', 'docform', 'equipform', 'moveform',
-  'fireform', 'carform', 'genform', 'normform', 'ppeissue', 'ppeedit', 'ppenorm', 'ppeitem', 'idkform', 'kitmap', 'tabcell', 'carto', 'carnote', 'ypobj'];
+  'fireform', 'carform', 'genform', 'normform', 'ppeissue', 'ppeedit', 'ppenorm', 'ppeitem', 'idkform', 'kitmap', 'tabcell', 'carto', 'carnote', 'ypobj', 'shiftdocs'];
 const DLG = { el: null, kind: '', hash: '' };
 function closeDlg() {
   if (!DLG.el) return;

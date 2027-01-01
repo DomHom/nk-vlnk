@@ -437,14 +437,14 @@ async function genShiftLocal(sh) {
     chiefTo: setting('chiefTo', 'Олександру НАУМОВУ'), chiefName: setting('chiefName', 'Олександр НАУМОВ'),
     agreeBuh: setting('agreeBuh', 'Людмила ПОГРЕБНА'), agreeEcon: setting('agreeEcon', 'Тетяна ДУБІНА'),
     fromLong: dLong(from), toLong: dLong(to), car: sh.car || '____________________', baseFull: setting('baseFull', 'с. Юрівка Фастівський район Київська область'),
-    distObjText: o1.distObj ? o1.distObj + ' км' : '____ км',
+    distObjText: (sh.distObj || o1.distObj) ? (sh.distObj || o1.distObj) + ' км' : '____ км',
     memoNo: sh.memoNo || '7500СЛ-' + from.slice(2, 4) + '-______', memoDate: sh.memoDate ? uaDate(sh.memoDate) : '__.__.____',
     orderNo: sh.orderNo || '________', orderDate: sh.orderDate ? uaDate(sh.orderDate) : '__.__.____',
     requestText: sh.request ? ' згідно заявки на проведення НК № ' + sh.request : '', requestText2: sh.request ? ' Заявка на проведення НК № ' + sh.request + '.' : '',
     objectsText: join(objs.map(o => o.name || o.short)), from: uaDate(from), to: uaDate(to), weekends: weekendsText(from, to),
     carText: sh.car ? 'службовим автомобілем ' + sh.car : '____________________', base: sh.base || setting('baseName', 'с. Юрівка'),
-    distText: o1.distBase ? o1.distBase + ' км' : '____ км',
-    travelText: o1.travelTime || '____',
+    distText: (sh.distBase || o1.distBase) ? (sh.distBase || o1.distBase) + ' км' : '____ км',
+    travelText: sh.travelTime || o1.travelTime || '____',
     contacts: uniq(objs.map(o => [o.contactPos, o.contact].filter(Boolean).join(' '))).join(' та ') || '____________________',
     leader: lead ? nameSur(lead.pib) : '', nights, nightsWord: plural(nights, 'доба', 'доби', 'діб'), price
   };

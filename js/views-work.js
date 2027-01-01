@@ -1190,9 +1190,15 @@ ROUTES.shiftdocs = (n, from, to) => {
   if (!objs.some(o => o.contact)) warn.push('У обʼєктів не вказано відповідального від замовника — рядок про відповідального за ОП лишиться порожнім.');
   if (warn.length) h += `<div class="note warn">${warn.join('<br>')}</div>`;
   const so0 = shiftOrder(s);
-  const d = UI.draft['shiftdocs'] || { price: setting('lodgingPrice', ''), email: setting('docsEmail', ''), remember: true, orderNo: so0.no, orderDate: so0.date };
+  const o1 = objs.find(o => o.distBase || o.distObj || o.travelTime) || objs[0] || {};
+  const d = UI.draft['shiftdocs'] || { price: setting('lodgingPrice', ''), email: setting('docsEmail', ''), remember: true, orderNo: so0.no, orderDate: so0.date,
+    distBase: o1.distBase || '', distObj: o1.distObj || '', travelTime: o1.travelTime || '' };
   h += card('Підтвердження формування', form('shiftdocs', `${n}|${from}|${to}`,
     `<div class="grid2">${fInp('№ наказу на вахту', 'orderNo', d.orderNo, { ph: '7500РХ-26-____', hint: 'можна не вказувати — у документах буде «____», а на головній зʼявиться нагадування внести номер' })}${fInp('Дата наказу', 'orderDate', d.orderDate, { type: 'date' })}</div>` +
+    `<fieldset class="f"><legend>Дані для СЗ${objs.length > 1 ? ' (один обʼєкт — ' + esc(o1.short || '') + ')' : ''}</legend>` +
+    fNum('Відстань до місця проведення робіт від місця проживання, км', 'distBase', d.distBase, { req: true, ph: 'напр. 460' }) +
+    fNum('Відстань від місця проживання до обʼєкта, км', 'distObj', d.distObj, { req: true, ph: 'напр. 55' }) +
+    fInp('Час знаходження в дорозі', 'travelTime', d.travelTime, { req: true, ph: 'напр. 7 год. 35 хв.' }) + `</fieldset>` +
     fNum('Вартість проживання, грн за добу (на 1 особу)', 'price', d.price, { req: true, ph: 'напр. 1000' }) +
     `<p class="small mute" id="sdsum"></p>` +
     emailField('Email, на який надіслати документи', d.email) +
@@ -1212,6 +1218,9 @@ document.addEventListener('input', e => { if (e.target.closest && e.target.close
 FORMS.shiftdocs = async (d, id) => {
   const [n, from, to] = id.split('|');
   const x = shiftData(n, from, to); if (!x) return toast('Вахту не знайдено');
+  if (!String(d.distBase || '').trim()) return toast('Вкажіть відстань до місця проведення робіт');
+  if (!String(d.distObj || '').trim()) return toast('Вкажіть відстань від місця проживання до обʼєкта');
+  if (!String(d.travelTime || '').trim()) return toast('Вкажіть час знаходження в дорозі');
   if (!(num(d.price) > 0)) return toast('Вкажіть вартість проживання');
   const noOrder = !String(d.orderNo || '').trim();
   if (!noOrder) await setTripOrder(x.s.tasks[0], String(d.orderNo).trim(), d.orderDate || '');
@@ -1223,7 +1232,7 @@ FORMS.shiftdocs = async (d, id) => {
   const objs = x.s.objects.map(oid => taskObj(x.s.tasks.filter(t => t.objectId === oid).pop())).filter(Boolean);
   const shift = {
     brigade: n, from, to, price: num(d.price), email, car: x.car, orderNo: String(d.orderNo || '').trim(), orderDate: noOrder ? '' : d.orderDate || '', base: setting('baseName', 'с. Юрівка'),
-    taskIds: x.s.tasks.map(t => t.id),
+    taskIds: x.s.tasks.map(t => t.id), distBase: String(d.distBase).trim(), distObj: String(d.distObj).trim(), travelTime: String(d.travelTime).trim(),
     objects: objs.map(o => ({ short: o.short || '', name: o.name || o.short || '', distBase: o.distBase || '', distObj: o.distObj || '', travelTime: o.travelTime || '', contact: o.contact || '', contactPos: o.contactPos || (objResp(o) || {}).posada || '' })),
     workers: x.workers.map(wid => { const p = get('Персонал', wid) || {}; return { id: wid, pib: p.pib || '', posada: p.posada || '', tabNo: p.tabNo || '', driver: wid === x.driver }; })
   };
