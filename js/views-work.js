@@ -1190,12 +1190,12 @@ ROUTES.shiftdocs = (n, from, to) => {
   const so0 = shiftOrder(s);
   const d = UI.draft['shiftdocs'] || { price: setting('lodgingPrice', ''), email: setting('docsEmail', ''), remember: true, orderNo: so0.no, orderDate: so0.date };
   h += card('Підтвердження формування', form('shiftdocs', `${n}|${from}|${to}`,
-    `<div class="grid2">${fInp('№ наказу на вахту', 'orderNo', d.orderNo, { req: true, ph: '7500РХ-26-____', hint: 'один наказ на виїзд бригади за місяць' })}${fInp('Дата наказу', 'orderDate', d.orderDate, { type: 'date' })}</div>` +
+    `<div class="grid2">${fInp('№ наказу на вахту', 'orderNo', d.orderNo, { ph: '7500РХ-26-____', hint: 'можна не вказувати — у документах буде «____», а на головній зʼявиться нагадування внести номер' })}${fInp('Дата наказу', 'orderDate', d.orderDate, { type: 'date' })}</div>` +
     fNum('Вартість проживання, грн за добу (на 1 особу)', 'price', d.price, { req: true, ph: 'напр. 1000' }) +
     `<p class="small mute" id="sdsum"></p>` +
     emailField('Email, на який надіслати документи', d.email) +
     fChk('Запамʼятати email і вартість для наступних вахт', 'remember', d.remember) +
-    `<p class="small mute">Буде сформовано 2 документи за шаблонами попереднього порталу: службову записку на пересувний характер робіт і відомість (розрахунок) витрат на проживання. Файли (xlsx) збережуться на Google Диску в папці «СЗ і відомості / ${esc(from.slice(0, 7))}» і прийдуть листом на вказаний email.</p>`,
+    `<p class="small mute">Буде сформовано 2 документи за шаблонами: службову записку на пересувний характер робіт і відомість (розрахунок) витрат на проживання. Копія (xlsx) зберігається в порталі (тека «Сформовані документи / ${esc(from.slice(0, 7))}»), файли прийдуть листом на вказаний email. Шаблони можна змінити: <a href="#/templates">Налаштування → Шаблони документів</a>.</p>`,
     { submit: 'Сформувати й надіслати' }));
   setTimeout(() => updShiftSum(workers.length, nights), 0);
   return page('СЗ і відомість', h, '#/plan');
@@ -1210,9 +1210,9 @@ document.addEventListener('input', e => { if (e.target.closest && e.target.close
 FORMS.shiftdocs = async (d, id) => {
   const [n, from, to] = id.split('|');
   const x = shiftData(n, from, to); if (!x) return toast('Вахту не знайдено');
-  if (!String(d.orderNo || '').trim()) return toast('Вкажіть № наказу на вахту');
   if (!(num(d.price) > 0)) return toast('Вкажіть вартість проживання');
-  await setTripOrder(x.s.tasks[0], String(d.orderNo).trim(), d.orderDate || '');
+  const noOrder = !String(d.orderNo || '').trim();
+  if (!noOrder) await setTripOrder(x.s.tasks[0], String(d.orderNo).trim(), d.orderDate || '');
   const email = normEmails(d.email);
   if (!email) return toast('Вкажіть коректний email (кілька адрес — через кому)');
   if (!x.workers.length) return toast('У бригади немає працівників на цей період');
@@ -1220,7 +1220,7 @@ FORMS.shiftdocs = async (d, id) => {
   if (d.remember) for (const [k, v] of [ ['lodgingPrice', String(num(d.price))]]) { const cur = all('Налаштування').find(r => r.key === k); if (!cur || String(cur.value) !== v) await save('Налаштування', cur ? { ...cur, value: v } : { key: k, value: v }); }
   const objs = x.s.objects.map(oid => taskObj(x.s.tasks.filter(t => t.objectId === oid).pop())).filter(Boolean);
   const shift = {
-    brigade: n, from, to, price: num(d.price), email, car: x.car, orderNo: String(d.orderNo).trim(), orderDate: d.orderDate || '', base: setting('baseName', 'с. Юрівка'),
+    brigade: n, from, to, price: num(d.price), email, car: x.car, orderNo: String(d.orderNo || '').trim(), orderDate: noOrder ? '' : d.orderDate || '', base: setting('baseName', 'с. Юрівка'),
     taskIds: x.s.tasks.map(t => t.id),
     objects: objs.map(o => ({ short: o.short || '', name: o.name || o.short || '', distBase: o.distBase || '', distObj: o.distObj || '', travelTime: o.travelTime || '', contact: o.contact || '', contactPos: o.contactPos || (objResp(o) || {}).posada || '' })),
     workers: x.workers.map(wid => { const p = get('Персонал', wid) || {}; return { id: wid, pib: p.pib || '', posada: p.posada || '', tabNo: p.tabNo || '', driver: wid === x.driver }; })
@@ -1238,8 +1238,20 @@ FORMS.shiftdocs = async (d, id) => {
   await applyLocal('ДокументиВахт', res.row);
   for (const t of res.tabNos || []) { const p = get('Персонал', t.id); if (p) await applyLocal('Персонал', { ...p, tabNo: t.tabNo }); }
   delete UI.draft['shiftdocs']; UI.dirty = false;
-  savedMsg(res.local ? genDoneMsg(res) : 'СЗ і відомість сформовано й надіслано на ' + email); go('#/plan');
+  savedMsg((res.local ? genDoneMsg(res) : 'СЗ і відомість сформовано й надіслано на ' + email) + (noOrder ? ' · ⚠ № наказу не вказано — нагадування на головній' : '')); go('#/plan');
 };
+/** Нагадування керівнику: СЗ і відомість сформовано без № наказу на вахту (зникає, щойно номер внесено). */
+function shiftNoOrderAlerts() {
+  const seen = new Set(), out = [], lim = addDays(today(), -62);
+  for (const doc of all('ДокументиВахт').slice().sort((a, b) => num(b.sentAt) - num(a.sentAt))) {
+    const k = doc.brigade + '|' + doc.dateFrom + '|' + doc.dateTo; if (seen.has(k)) continue; seen.add(k);
+    if (!doc.dateTo || doc.dateTo < lim) continue;
+    let ids = []; try { ids = JSON.parse(doc.taskIds || '[]'); } catch (e) {}
+    const t = ids.map(id => get('Завдання', id)).find(Boolean); if (!t || tripOrderNo(t)) continue;
+    out.push({ cls: 'warn', href: `#/shiftdocs/${esc(doc.brigade)}/${doc.dateFrom}/${doc.dateTo}`, text: `Внесіть № наказу на вахту: ${esc(brName(doc.brigade))}, ${uaDate(doc.dateFrom)} – ${uaDate(doc.dateTo)} — СЗ і відомість сформовано без номера наказу, після внесення сформуйте їх повторно` });
+  }
+  return out;
+}
 ACTS.newshift = d => { UI.tmonth = UI.bmonth || ym(today()); go('#/taskform/new/' + (d.n || '') + (d.kind ? '/' + d.kind : '')); };
 
 // ═════════ ЩОДЕННІ ЗВІТИ ═════════
